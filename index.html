@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>映画業界全体サマリーダッシュボード（CAST・改訂）</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Noto+Sans+JP:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<!-- Chart.js & Plugin -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.0/dist/chart.min.js">
+// /*__nps_help_js__*/
+document.addEventListener('click', (e)=>{
+  const target = e.target.closest('.kpi-help');
+  document.querySelectorAll('.kpi-help.open').forEach(el=>{
+    if(el !== target){ el.classList.remove('open'); }
+  });
+  if(target){
+    e.preventDefault();
+    target.classList.toggle('open');
+  }
+});
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape'){
+    document.querySelectorAll('.kpi-help.open').forEach(el=> el.classList.remove('open'));
+  }
+});
+
+// === HOTランキング：公開7日以内フィルタ ===
+function initRankingHeaderSort(){
+  function parseDateISO(s){ try { return new Date(s+'T00:00:00'); } catch(e){ return null; } }
+  function getEndDate(){
+    const endInput = document.getElementById('filter-period-end');
+    if(endInput && endInput.value){ return new Date(endInput.value + 'T00:00:00'); }
+    // fallback: today per header timestamp
+    return new Date();
+  }
+  function filterWithin7(active){
+    const tbody = document.querySelector('#rankingTable tbody');
+    if(!tbody) return;
+    const end = getEndDate();
+    const start = new Date(end.getTime()); start.setDate(end.getDate() - 6); // inclusive 7日間
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr=>{
+      const rel = parseDateISO(tr.getAttribute('data-release') || '');
+      if(!active){
+        tr.style.display = '';
+      }else{
+        if(rel && rel >= start && rel <= end){ tr.style.display = ''; }
+        else { tr.style.display = 'none'; }
+      }
+    });
+  }
+  const btn = document.getElementById('btnNewWithin7');
+  if(btn){
+    btn.addEventListener('click', ()=>{
+      btn.classList.toggle('active');
+      filterWithin7(btn.classList.contains('active'));
+    });
+  }
+  // 期間変更でも再適用
+  ['filter-period-start','filter-period-end'].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el){
+      el.addEventListener('change', ()=>{
+        const active = btn && btn.classList.contains('active');
+        filterWithin7(!!active);
+      });
+    }
+  });
+}
+
+// === 総合HOTランキング: ヘッダークリックで並び替え ===
+(function(){
+  const table = document.getElementById('rankingTable');
+  if(!table) return;
+  const tbody = table.querySelector('tbody');
+  const getVal = (tr, idx)=> tr.children[idx]?.textContent.trim() || "";
+  const parseNum = s => {
+    const t = s.replace(/[,%＋+，,]/g,"").replace(/−/g,"-").trim();
+    const v = parseFloat(t); return isNaN(v)? null : v;
+  };
+  const parseDate = s => {
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(!m) return null;
+    const d = new Date(s+"T00:00:00");
+    return isNaN(d.getTime())? null : d.getTime();
+  };
+  let last = -1, dir = 1;
+  function sortBy(idx){
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    let type = "string";
+    for(const r of rows){
+      const val = getVal(r, idx);
+      if(!val) continue;
+      if(parseDate(val)!=null){ type="date"; break;}
+      if(parseNum(val)!=null){ type="num"; break;}
+    }
+    dir = (idx===last)? -dir : 1;
+    rows.sort((a,b)=>{
+      const va=getVal(a,idx), vb=getVal(b,idx);
+      if(type==="num"){
+        const na=parseNum(va), nb=parseNum(vb);
+        if(na==null && nb==null)return 0;
+        if(na==null)return 1; if(nb==null)return -1;
+        return (na-nb)*dir;
+      }else if(type==="date"){
+        const da=parseDate(va), db=parseDate(vb);
+        if(da==null && db==null)return 0;
+        if(da==null)return 1; if(db==null)return -1;
+        return (da-db)*dir;
+      }else{
+        return va.localeCompare(vb,"ja")*dir;
+      }
+    });
+    tbody.append(...rows);
+    last=idx;
+  }
+  table.querySelectorAll("thead th").forEach((th,i)=>{
+    th.style.cursor="pointer";
+    th.addEventListener("click",()=>sortBy(i));
+  });
+})();
+
+
+// === 総合HOTランキング: ヘッダー名クリックで昇順/降順ソート ===
+function initRankingHeaderSort(){
+  const table = document.getElementById('rankingTable');
+  if(!table) return;
+  const tbody = table.querySelector('tbody');
+  const ths = table.querySelectorAll('thead th');
+
+  const getText = (tr, idx) => (tr.children[idx]?.textContent || '').trim();
+  const parseNum = (s) => {
+    const t = s.replace(/[,%＋+，,]/g,'').replace(/−/g,'-').trim();
+    const v = parseFloat(t);
+    return Number.isNaN(v) ? null : v;
+  };
+  const parseDate = (s) => {
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(!m) return null;
+    const d = new Date(s + 'T00:00:00');
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  };
+
+  let lastIdx = -1;
+  let lastDir = 1; // 1: asc, -1: desc
+
+  function sortBy(idx){
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    let type = 'string';
+    for(const r of rows){
+      const v = getText(r, idx);
+      if(!v) continue;
+      if(parseDate(v) !== null){ type = 'date'; break; }
+      if(parseNum(v) !== null){ type = 'number'; break; }
+    }
+    const dir = (idx === lastIdx) ? -lastDir : 1;
+
+    rows.sort((a,b)=>{
+      const va = getText(a, idx);
+      const vb = getText(b, idx);
+      if(type === 'number'){
+        const na = parseNum(va), nb = parseNum(vb);
+        if(na === null && nb === null) return 0;
+        if(na === null) return 1;
+        if(nb === null) return -1;
+        return (na - nb) * dir;
+      } else if(type === 'date'){
+        const da = parseDate(va), db = parseDate(vb);
+        if(da === null && db === null) return 0;
+        if(da === null) return 1;
+        if(db === null) return -1;
+        return (da - db) * dir;
+      } else {
+        return va.localeCompare(vb, 'ja') * dir;
+      }
+    });
+
+    const frag = document.createDocumentFragment();
+    rows.forEach(r => frag.appendChild(r));
+    tbody.appendChild(frag);
+
+    lastIdx = idx;
+    lastDir = dir;
+
+    const btn7 = document.getElementById('btnNewWithin7');
+    if(btn7 && btn7.classList.contains('active') && typeof filterWithin7 === 'function'){
+      filterWithin7(true);
+    }
+  }
+
+  ths.forEach((th, i)=>{
+    th.addEventListener('click', ()=> sortBy(i));
+  });
+}
+document.addEventListener('DOMContentLoaded', function(){
+  try{ initRankingHeaderSort(); }catch(e){ console.warn('initRankingHeaderSort error', e); }
+});
+document.addEventListener('DOMContentLoaded', function(){
+  try{ initRankingHeaderSort(); }catch(e){ console.warn('initRankingHeaderSort error', e); }
+});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+<style>
+
+/* === Slightly wider header === */
+.main-header {
+  background-color: #1c1f26 !important;
+  border-bottom: 1px solid #0f1218 !important;
+  padding: 14px 20px !important;  /* 少し余白を増やす */
+  min-height: 70px !important;    /* 高さを少し広げる */
+}
+.main-header h1 {
+  font-size: 22px !important;
+  margin: 0 !important;
+  padding: 4px 0 !important;
+  line-height: 1.3 !important;
+  color: #ffffff !important;
+}
+.main-header .global-filters {
+  margin-top: 6px !important;
+}
+
+    :root {
+      --primary-color: #64748b;
+      --primary-light: #f1f5f9;
+      --primary-dark: #475569;
+      --text-primary: #1e293b;
+      --text-secondary: #475569;
+      --text-light: #64748b;
+      --text-on-dark: #f8fafc;
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --border-color: #e2e8f0;
+      --positive-color: #10b981;
+      --negative-color: #f43f5e;
+      --headline-bg: #fffbeb;
+      --headline-border: #fde68a;
+      --headline-text: #78350f;
+      --alert-text: #991b1b;
+      --chart-color-1: #64748b;
+      --chart-color-2: #94a3b8;
+      --chart-color-3: #5eead4;
+      --chart-color-4: #7dd3fc;
+      --chart-color-5: #c4b5fd;
+      --chart-color-6: #fcd34d;
+      --chart-positive: #10b981;
+      --chart-negative: #f43f5e;
+      --chart-gray: #cbd5e1;
+      --icon-color-blue: #3b82f6; --icon-bg-blue: #dbeafe;
+      --icon-color-green: #10b981; --icon-bg-green: #d1fae5;
+      --icon-color-red: #ef4444; --icon-bg-red: #fee2e2;
+      --icon-color-purple: #8b5cf6; --icon-bg-purple: #ede9fe;
+      --icon-color-yellow: #f59e0b; --icon-bg-yellow: #fef3c7;
+      --icon-color-cyan: #06b6d4; --icon-bg-cyan: #cffafe;
+      --icon-color-pink: #ec4899; --icon-bg-pink: #fce7f3;
+      --icon-color-orange: #f97316; --icon-bg-orange: #ffedd5;
+      --icon-color-teal: #14b8a6; --icon-bg-teal: #ccfbf1;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter','Noto Sans JP',sans-serif; margin:0; background:var(--bg-color);
+      color:var(--text-primary); min-height:100vh; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+    }
+    .dashboard-container { max-width:1600px; margin:0 auto; }
+    .main-content { display:flex; flex-direction:column; min-height:100vh; }
+    .main-header{background:var(--card-bg); padding:20px 32px; border-bottom:1px solid var(--border-color); position:sticky; top:0; z-index:10; display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;}
+    .header-left{display:flex; flex-direction:column; gap:4px;} .main-header h1{margin:0; font-size:1.65em; font-weight:600;}
+    .update-timestamp{font-size:.8em; color:var(--text-secondary);}
+    .global-filters{display:flex; flex-wrap:wrap; gap:20px;}
+    .global-filters .filter-group{display:flex; flex-direction:column;}
+    .global-filters label{font-size:.8em; color:var(--text-light); margin-bottom:6px; font-weight:500; letter-spacing:.5px; text-transform:uppercase;}
+    .global-filters select, .global-filters input[type="date"]{padding:9px 12px; border:1px solid var(--border-color); border-radius:6px; background:#fff; font-size:.95em; color:var(--text-secondary);}
+    .content-area{padding:32px; flex-grow:1;}
+    .headline-card{background:var(--headline-bg); border:1px solid var(--headline-border); border-radius:8px; padding:20px 24px; margin-bottom:32px;}
+    .headline-card h2{font-size:1.2em; margin:0 0 12px; color:var(--headline-text); border-bottom:1px solid var(--headline-border); padding-bottom:8px;}
+    .headline-card ul{margin:0; padding-left:20px; list-style:'⚡';}
+    .headline-card li{font-size:.95em; color:var(--headline-text); font-weight:500; padding-left:8px; margin-bottom:6px;}
+    .headline-card li.alert{color:var(--alert-text); font-weight:600; list-style:'❗';}
+    .section-title{font-size:1.5em; font-weight:600; margin:0 0 24px; color:var(--text-primary); border-bottom:2px solid var(--border-color); padding-bottom:12px;}
+    .dashboard-grid{display:grid; gap:24px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); margin-bottom:24px;}
+    .dashboard-grid.kpi-row{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));}
+    .dashboard-grid.mvp-row{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));}
+    .dashboard-grid.profile-row,.dashboard-grid.loyalty-row,.dashboard-grid.issues-row{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));}
+    .card{background:var(--card-bg); border:1px solid var(--border-color); border-radius:8px; padding:24px; display:flex; flex-direction:column;}
+    .card-title-with-icon{display:flex; align-items:center; gap:16px; margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid var(--border-color);}
+    .card-title{font-size:1.1em; font-weight:600; margin:0;}
+    .icon-container{width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center;}
+    .icon-container svg{width:24px; height:24px;}
+    .card-content{min-height:350px; display:flex; flex-direction:column; align-items:center;}
+    .card-content.list-content{align-items:stretch; min-height:300px;}
+    .kpi-card-icon{flex-direction:column; gap:12px;}
+    .kpi-top{display:flex; align-items:center; gap:16px;}
+    .kpi-content{flex:1;}
+    .kpi-label{font-size:.85em; color:var(--text-secondary);} .kpi-value{font-size:2.1em; font-weight:700; margin-top:2px;}
+    .kpi-comparison{font-size:.9em; font-weight:600;} .kpi-comparison.positive{color:var(--positive-color);} .kpi-comparison.negative{color:var(--negative-color);}
+    .kpi-inline{width:100%; margin-top:8px;}
+    .sparkline{height:64px;}
+    .kpi-actions{display:flex; justify-content:flex-end; margin-top:8px;}
+    .trend-btn{border:1px solid var(--border-color); background:var(--primary-light); color:var(--text-secondary); border-radius:6px; font-size:.85em; padding:6px 10px; cursor:pointer;}
+    .trend-btn:hover{filter:brightness(.97);}
+    .col-span-full{grid-column:1 / -1;}
+    .mini-card .card-content{min-height:180px;}
+    .bg-purple{background:var(--icon-bg-purple);} .bg-purple svg{fill:var(--icon-color-purple);}
+    .bg-blue{background:var(--icon-bg-blue);} .bg-blue svg{fill:var(--icon-color-blue);}
+    .bg-green{background:var(--icon-bg-green);} .bg-green svg{fill:var(--icon-color-green);}
+    .bg-red{background:var(--icon-bg-red);} .bg-red svg{fill:var(--icon-color-red);}
+    .bg-yellow{background:var(--icon-bg-yellow);} .bg-yellow svg{fill:var(--icon-color-yellow);}
+    .bg-cyan{background:var(--icon-bg-cyan);} .bg-cyan svg{fill:var(--icon-color-cyan);}
+    .bg-teal{background:var(--icon-bg-teal);} .bg-teal svg{fill:var(--icon-color-teal);}
+    .bg-pink{background:var(--icon-bg-pink);}
+    .bg-orange{background:var(--icon-bg-orange);}
+    @media (max-width:1024px){.dashboard-grid{grid-template-columns:1fr 1fr}.dashboard-grid.kpi-row{grid-template-columns:1fr 1fr}.dashboard-grid.mvp-row,.dashboard-grid.profile-row,.dashboard-grid.loyalty-row,.dashboard-grid.issues-row{grid-template-columns:1fr}}
+    @media (max-width:768px){.dashboard-grid{grid-template-columns:1fr}.dashboard-grid.kpi-row{grid-template-columns:1fr}.card-content{min-height:250px}}
+
+    /* === ランキング表：見出しと数値の整列 + 並べ替えUI === */
+    .ranking-table{width:100%; border-collapse:collapse;}
+    .ranking-table thead th{position:sticky; top:0; background:#f9fafb; border-bottom:1px solid var(--border-color); padding:10px 12px; font-weight:600; color:var(--text-secondary);}
+    .ranking-table td{border-bottom:1px solid var(--border-color); padding:10px 12px; color:var(--text-primary);}
+    /* 左寄せ：作品名 / 右寄せ：数値系 */
+    .ranking-table th:nth-child(2), .ranking-table td:nth-child(2){text-align:left;}
+    .ranking-table th:not(:nth-child(2)), .ranking-table td:not(:nth-child(2)){text-align:right;}
+    .sort-btn{margin-left:6px; border:1px solid var(--border-color); background:var(--primary-light); color:var(--text-secondary); border-radius:4px; font-size:.8em; padding:2px 6px; cursor:pointer;}
+    .sort-btn.active{background:#e2e8f0;}
+    .sort-caret{display:inline-block; width:0; height:0; border-left:4px solid transparent; border-right:4px solid transparent; margin-left:4px;}
+    .sort-caret.up{border-bottom:6px solid #475569;}
+    .sort-caret.down{border-top:6px solid #475569;}
+
+    /* 総評カード */
+    .summary-card ul{margin:0 0 0 1em; padding:0;}
+    .summary-card li{margin:.35em 0;}
+
+    /* === 課題キーワードタグ === */
+    .keyword-tags{display:flex;flex-wrap:wrap;gap:8px;}
+    .keyword-tag{padding:6px 10px;border:1px solid var(--border-color);border-radius:999px;background:var(--primary-light);font-size:.85em;color:var(--text-secondary);}
+
+
+    /* === 顧客プロファイルのグラフ縦幅を統一 === */
+    .profile-row .card .card-content{min-height:300px !important;}
+
+
+    /* === レイアウト調整（MVP 3列 & 課題と魅力 4列） === */
+    .dashboard-grid.mvp-row{grid-template-columns:repeat(3,1fr);}
+    .dashboard-grid.issues-row{grid-template-columns:repeat(4,1fr);}
+
+
+    /* === 課題サマリー & 想定対策 横並び === */
+    .summary-flex{display:flex;gap:32px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;}
+    .summary-column{flex:1;min-width:300px;}
+    .summary-column ul{margin:0 0 0 1em;padding:0;}
+
+  </style>
+<style>
+.card.kpi-card-icon {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+.card.kpi-card-icon .kpi-value,
+.card.kpi-card-icon .kpi-label {
+  vertical-align: top;
+  align-self: flex-start;
+}
+</style>
+<style>
+.card.kpi-card-icon {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start !important;
+  align-items: flex-start !important;
+}
+.card.kpi-card-icon .kpi-value,
+.card.kpi-card-icon .kpi-label {
+  align-self: flex-start !important;
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  text-align: left !important;
+}
+</style>
+<style>
+.kpi-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  color: var(--icon-color-blue);
+  background: var(--icon-bg-blue);
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+  line-height: 1;
+}
+.kpi-help-tooltip {
+  display: none;
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 220px;
+  max-width: 280px;
+  background: #ffffff;
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  font-size: 12px;
+  z-index: 100;
+}
+.kpi-help:hover .kpi-help-tooltip,
+.kpi-help:focus .kpi-help-tooltip,
+.kpi-help.open .kpi-help-tooltip {
+  display: block;
+}
+.kpi-help-tooltip strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+</style><style>
+/* 固定高さのスクロール領域 */
+.rank-scroll {
+  max-height: 520px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+/* フィルタボタンのON状態 */
+#btnNewWithin7.active {
+  background: #e2e8f0;
+}
+</style><style>
+#rankingTable thead th { user-select:none; cursor:pointer; }
+#rankingTable thead th:hover { text-decoration:underline; }
+</style><style>
+#rankingTable thead th { user-select: none; cursor: pointer; }
+#rankingTable thead th:hover { text-decoration: underline; }
+</style><style>
+#btnNewWithin7 {
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 4px 10px;
+  transition: all 0.2s ease-in-out;
+}
+#btnNewWithin7:hover {
+  background-color: var(--accent-bg);
+  color: var(--accent-text);
+}
+#btnNewWithin7.active {
+  background-color: #2b6cb0;
+  color: white;
+  border-color: #2b6cb0;
+  box-shadow: 0 0 0 2px rgba(43,108,176,0.3);
+}
+</style><style>
+:root{
+  /* NPS buckets */
+  --nps-promoter: #2e7d32;  /* 深いグリーン */
+  --nps-passive:  #f6c13a;  /* アンバー */
+  --nps-detract:  #c62828;  /* 深いレッド */
+
+  /* Repeat donut */
+  --rep-first:  #1e88e5;  /* ブルー */
+  --rep-second: #f6c13a;  /* アンバー */
+  --rep-third:  #ef5350;  /* サーモン/レッド */
+  --rep-4plus:  #7e57c2;  /* パープル */
+
+  /* Rewatch intent donut */
+  --rw-must:   #2e7d32;  /* ぜひ観たい */
+  --rw-format: #43a047;  /* 別フォーマットで */
+  --rw-maybe:  #f6c13a;  /* 機会があれば */
+  --rw-stream: #ef5350;  /* 配信で十分 */
+  --rw-no:     #c62828;  /* もう観ない */
+
+  /* Gender */
+  --gender-male:   #2563eb;  /* 男性=青 */
+  --gender-female: #ef4444;  /* 女性=赤 */
+  --gender-other:  #94a3b8;  /* その他=グレー */
+}
+</style><style>
+:root {
+  --transport-green: #2e7d32;  /* 深いグリーン */
+  --transport-yellow: #f6c13a; /* アンバーイエロー */
+  --transport-red: #c62828;    /* レッド */
+}
+</style><style>
+:root{
+  --age-orange-1: #ffedd5; /* light */
+  --age-orange-2: #fdba74;
+  --age-orange-3: #fb923c;
+  --age-orange-4: #f97316;
+  --age-orange-5: #ea580c; /* deep */
+}
+</style><style>
+/* === Fix: unify card sizing between Loyalty and Motivations sections === */
+.dashboard-grid.loyalty-row { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)) !important; }
+.dashboard-grid.motivations-row { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)) !important; }
+
+/* Match card content heights */
+.loyalty-row .card .card-content { min-height: 350px !important; }
+/* Override mini-card shrinking inside loyalty */
+.loyalty-row .mini-card .card-content { min-height: 350px !important; }
+/* Ensure the large time-slot chart doesn't force extra height */
+.loyalty-row #profileTimeSlotChart { height: 100% !important; min-height: 300px !important; }
+</style><style>
+/* === Data label visibility fixes === */
+.card .card-content { overflow: visible !important; padding-right: 24px; }
+.card .card-content canvas { overflow: visible !important; }
+/* Ensure chart wrapper doesn't clip */
+.chart-wrapper, .chart-container { overflow: visible !important; }
+</style><style>
+/* === HOTランキング: 表示エリア高さを約2/3に縮小 === */
+.rank-scroll { max-height: 348px !important; overflow-y: auto !important; }
+</style></head>
+<body>
+<div class="dashboard-container" style="font-size:1rem">
+<header class="main-header">
+<div class="header-left">
+<h1>映画業界全体サマリーダッシュボード</h1>
+<div class="update-timestamp">最終更新：2025年10月25日 09:00</div>
+</div>
+<div class="global-filters">
+<div class="filter-group">
+<label for="filter-period-start">集計期間（開始）</label>
+<input id="filter-period-start" type="date" value="2025-10-01"/>
+</div>
+<div class="filter-group">
+<label for="filter-period-end">集計期間（終了）</label>
+<input id="filter-period-end" type="date" value="2025-10-25"/>
+</div>
+</div>
+</header>
+<main class="main-content">
+<div class="content-area" style="font-size:1rem">
+<div class="headline-card" style="font-size:1rem">
+<h2>本日のヘッドライン (2025/10/25)</h2>
+<ul>
+<li><b>【注目】</b>『国宝』の満足度が公開2週目で急上昇（前日比+3.5pt）</li>
+<li class="alert" style="font-size:1rem"><b>【アラート】</b>業界全体の「飲食購入率」が3日連続で低下中（前日比 -1.2%）</li>
+<li style="font-size:1rem"><b>【トレンド】</b>おひとりさま比率が過去最高を更新（42.5%）</li>
+</ul>
+</div>
+<!-- 1) 主要指標 -->
+<h2 class="section-title">主要指標</h2>
+<div class="dashboard-grid kpi-row" style="font-size:1rem">
+<div class="card kpi-card-icon" id="kpi-card-responses" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 20v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<circle cx="9" cy="7" r="4" stroke-width="2"></circle>
+<path d="M23 20v-2a4 4 0 00-3-3.87" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M16 3.13a4 4 0 010 7.75" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">総回答数 (昨日)</div>
+<div class="kpi-value">10,850</div>
+<div class="kpi-comparison positive"><span class="arrow">▲</span> +1,200</div>
+</div>
+</div>
+<div class="kpi-inline"><canvas class="sparkline" id="spark-responses"></canvas></div>
+<div class="kpi-actions"></div>
+</div>
+<div class="card kpi-card-icon" id="kpi-card-titlecsat" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-teal">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M8 21h8M9 17h6M8 4h8v3a4 4 0 01-8 0V4z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M4 6a4 4 0 004 4c-2 0-4 2-4 6-2-2-2-8 0-10zM20 6a4 4 0 01-4 4c2 0 4 2 4 6 2-2 2-8 0-10z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">作品 総合満足度 (Top5平均) <span aria-label="NPS数値の見方を表示" class="kpi-help" role="button" tabindex="0">?<span class="kpi-help-tooltip">
+<strong>NPS（ネット・プロモーター・スコア）の見方</strong><br/>
+NPS = 推奨者（評価9–10）の割合 − 批判者（評価0–6）の割合。<br/>
+中立（評価7–8）は計算に含めません。<br/>
++ が高いほど体験満足・推奨意向が強いことを示します。
+</span></span></div>
+<div class="kpi-value">+48.5</div>
+<div class="kpi-comparison positive"><span class="arrow">▲</span> +0.8 pt</div>
+</div>
+</div>
+<div class="kpi-inline"><canvas class="sparkline" id="spark-titlecsat"></canvas></div>
+<div class="kpi-actions"></div>
+</div>
+<div class="card kpi-card-icon" id="kpi-card-expcsat" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M5 3l2 4 4 2-4 2-2 4-2-4-4-2 4-2 2-4z" stroke-linejoin="round" stroke-width="2" transform="translate(7 3)"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">劇場体験 総合満足度 <span aria-label="NPS数値の見方を表示" class="kpi-help" role="button" tabindex="0">?<span class="kpi-help-tooltip">
+<strong>NPS（ネット・プロモーター・スコア）の見方</strong><br/>
+NPS = 推奨者（評価9–10）の割合 − 批判者（評価0–6）の割合。<br/>
+中立（評価7–8）は計算に含めません。<br/>
++ が高いほど体験満足・推奨意向が強いことを示します。
+</span></span></div>
+<div class="kpi-value">+15.2</div>
+<div class="kpi-comparison negative"><span class="arrow">▼</span> -0.2 pt</div>
+</div>
+</div>
+<div class="kpi-inline"><canvas class="sparkline" id="spark-expcsat"></canvas></div>
+<div class="kpi-actions"></div>
+</div>
+<div class="card kpi-card-icon" id="kpi-card-fnb" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-green">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 8h13a4 4 0 010 8H6a3 3 0 01-3-3V8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M16 8h2a3 3 0 010 6h-2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M6 20h10" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">飲食購入率</div>
+<div class="kpi-value">58.0%</div>
+<div class="kpi-comparison negative"><span class="arrow">▼</span> -1.2 %</div>
+</div>
+</div>
+<div class="kpi-inline"><canvas class="sparkline" id="spark-fnb"></canvas></div>
+<div class="kpi-actions"></div>
+</div>
+</div>
+<!-- 2) KPI推移（共通エリア） -->
+<div class="dashboard-grid">
+</div>
+<!-- 3) 顧客プロファイル -->
+<h2 class="section-title">顧客プロファイル</h2>
+<div class="dashboard-grid profile-row" style="font-size:1rem">
+<div class="card kpi-card-icon" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-red">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 1l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M3 11V9a4 4 0 014-4h14" stroke-linecap="round" stroke-width="2"></path>
+<path d="M7 23l-4-4 4-4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M21 13v2a4 4 0 01-4 4H3" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">高頻度来場比率</div>
+<div class="kpi-value">50.0%</div>
+<div class="kpi-comparison positive"><span class="arrow">▲</span> +0.1 pt</div>
+</div>
+</div><div class="kpi-inline"><canvas class="sparkline" id="spark-highfreq"></canvas></div>
+</div>
+<div class="card kpi-card-icon" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" stroke-width="2"></path>
+<circle cx="9" cy="7" r="4" stroke-width="2"></circle>
+<path d="M16 11h6M19 8v6" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">休眠・新規来場比率</div>
+<div class="kpi-value">13.0%</div>
+<div class="kpi-comparison positive"><span class="arrow">▲</span> +0.5 pt</div>
+</div>
+</div><div class="kpi-inline"><canvas class="sparkline" id="spark-newdormant"></canvas></div>
+</div>
+<div class="card kpi-card-icon" style="font-size:1rem">
+<div class="kpi-top" style="font-size:1rem">
+<div class="icon-container bg-yellow">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 20v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<circle cx="9" cy="7" r="4" stroke-width="2"></circle>
+<path d="M23 20v-2a4 4 0 00-3-3.87" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M16 3.13a4 4 0 010 7.75" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="kpi-content" style="font-size:1rem">
+<div class="kpi-label" style="font-size:1rem">おひとりさま比率</div>
+<div class="kpi-value">42.5%</div>
+<div class="kpi-comparison positive"><span class="arrow">▲</span> +0.3 pt</div>
+</div>
+</div><div class="kpi-inline"><canvas class="sparkline" id="spark-solo"></canvas></div>
+</div>
+<div class="col-span-full"></div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 20v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<circle cx="9" cy="7" r="4" stroke-width="2"></circle>
+<path d="M23 20v-2a4 4 0 00-3-3.87" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M16 3.13a4 4 0 010 7.75" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">性別構成比 </h3>
+</div>
+<div class="card-content"><canvas id="profileGenderChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect height="18" rx="2" ry="2" stroke-width="2" width="18" x="3" y="4"></rect>
+<line stroke-width="2" x1="16" x2="16" y1="2" y2="6"></line>
+<line stroke-width="2" x1="8" x2="8" y1="2" y2="6"></line>
+<line stroke-width="2" x1="3" x2="21" y1="10" y2="10"></line>
+</svg>
+</div>
+<h3 class="card-title">年代構成比 </h3>
+</div>
+<div class="card-content"><canvas id="profileAgeChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 22s7-5.33 7-12a7 7 0 10-14 0c0 6.67 7 12 7 12z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<circle cx="12" cy="10" r="3" stroke-width="2"></circle>
+</svg>
+</div>
+<h3 class="card-title">居住エリア Top10</h3>
+</div>
+<div class="card-content"><canvas id="profileAreaChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect height="16" rx="3" stroke-width="2" width="14" x="5" y="2"></rect>
+<line stroke-width="2" x1="8" x2="16" y1="12" y2="12"></line>
+<circle cx="9" cy="16" r="1.5" stroke-width="2"></circle>
+<circle cx="15" cy="16" r="1.5" stroke-width="2"></circle>
+<path d="M8 22l2-2h4l2 2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">主要な交通手段 </h3>
+</div>
+<div class="card-content"><canvas id="profileTransportChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="9" stroke-width="2"></circle>
+<path d="M12 7v6l4 2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">劇場までの移動時間 </h3>
+</div>
+<div class="card-content"><canvas id="profileTimeChart"></canvas></div>
+</div>
+</div>
+<h2 class="section-title">注目の作品</h2>
+<div class="dashboard-grid mvp-row">
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-pink">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M8 21h8M9 17h6M8 4h8v3a4 4 0 01-8 0V4z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M4 6a4 4 0 004 4c-2 0-4 2-4 6-2-2-2-8 0-10zM20 6a4 4 0 01-4 4c2 0 4 2 4 6 2-2 2-8 0-10z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">満足度 No.1</h3></div><div class="card-content" style="min-height:auto; align-items:flex-start;"><div style="display:flex; gap:16px; align-items:center;"><div style="width:80px;height:120px;background:var(--primary-light);border:1px solid var(--border-color);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:.8em;color:var(--text-light);">ポスター</div><div><div style="font-weight:700;">国宝</div><div style="font-size:1.3em; font-weight:600; color:var(--positive-color);">NPS +68</div><div style="font-size:.8em;color:var(--text-secondary);"></div></div></div></div></div>
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-pink">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" stroke-width="2"></path>
+<circle cx="9" cy="7" r="4" stroke-width="2"></circle>
+<path d="M16 11h6M19 8v6" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">新規獲得 No.1</h3></div><div class="card-content" style="min-height:auto; align-items:flex-start;"><div style="display:flex; gap:16px; align-items:center;"><div style="width:80px;height:120px;background:var(--primary-light);border:1px solid var(--border-color);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:.8em;color:var(--text-light);">ポスター</div><div><div style="font-weight:700;">ワン・バトル・アフター・アナザー</div><div style="font-size:1.3em; font-weight:600; color:var(--positive-color);">30.0%</div><div style="font-size:.8em;color:var(--text-secondary);">(新規/休眠 獲得率)</div></div></div></div></div>
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-pink">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 1l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M3 11V9a4 4 0 014-4h14" stroke-linecap="round" stroke-width="2"></path>
+<path d="M7 23l-4-4 4-4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M21 13v2a4 4 0 01-4 4H3" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">リピート希望 No.1</h3></div><div class="card-content" style="min-height:auto; align-items:flex-start;"><div style="display:flex; gap:16px; align-items:center;"><div style="width:80px;height:120px;background:var(--primary-light);border:1px solid var(--border-color);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:.8em;color:var(--text-light);">ポスター</div><div><div style="font-weight:700;">リロ＆スティッチ</div><div style="font-size:1.3em; font-weight:600; color:var(--positive-color);">85.0%</div><div style="font-size:.8em;color:var(--text-secondary);">(リピート希望率)</div></div></div></div></div>
+</div>
+<!-- ランキング（整列 & ソート付き） -->
+<div class="card col-span-full" style="overflow:auto; margin-bottom:32px;">
+<div class="card-title-with-icon" style="justify-content:flex-start; gap:12px;">
+<div class="icon-container bg-pink"><svg fill="currentColor" viewbox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.23a.75.75 0 00-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.134V2.75z"></path></svg></div>
+<h3 class="card-title" style="margin:0; text-align:left;">総合HOTランキング (集計期間内)</h3>
+<button aria-pressed="false" id="btnNewWithin7">上映日数7日以内作品のみ</button></div>
+<div class="card-content" style="min-height:auto; align-items:stretch;">
+<div class="rank-scroll"><table class="ranking-table" id="rankingTable">
+<thead>
+<tr>
+<th>順位 </th>
+<th>作品名 </th><th>公開日</th><th>上映日数</th>
+<th>回答数 </th>
+<th>作品満足度 </th>
+<th>リピート希望 </th>
+<th>新規/休眠 獲得率 </th>
+<th>複数鑑賞率 </th>
+</tr>
+</thead>
+<tbody>
+<tr data-release="2025-10-23"><td>1</td><td>国宝</td><td>2025-10-23</td><td></td><td>3,450</td><td>+55.2</td><td>80.5%</td><td>25.0%</td><td>15.0%</td></tr>
+<tr data-release="2025-10-21"><td>2</td><td>ミッション・インポッシブル</td><td>2025-10-21</td><td></td><td>2,800</td><td>+48.0</td><td>75.0%</td><td>18.0%</td><td>10.0%</td></tr>
+<tr data-release="2025-10-19"><td>3</td><td>リロ＆スティッチ</td><td>2025-10-19</td><td></td><td>2,500</td><td>+60.0</td><td>85.0%</td><td>15.0%</td><td>20.0%</td></tr>
+<tr data-release="2025-10-17"><td>4</td><td>ワン・バトル・アフター・アナザー</td><td>2025-10-17</td><td></td><td>1,900</td><td>+30.5</td><td>60.0%</td><td>30.0%</td><td>5.0%</td></tr>
+<tr data-release="2025-10-15"><td>5</td><td>アベンジャーズ／エンドゲーム</td><td>2025-10-15</td><td></td><td>1,500</td><td>+50.0</td><td>78.0%</td><td>12.0%</td><td>8.0%</td></tr>
+<tr data-release="2025-10-19"><td>6</td><td>タイトル 006</td><td>2025-10-19</td><td></td><td>1542</td><td>+30.6</td><td>66%</td><td>16%</td><td>11%</td></tr><tr data-release="2025-10-18"><td>7</td><td>タイトル 007</td><td>2025-10-18</td><td></td><td>1549</td><td>+30.7</td><td>67%</td><td>17%</td><td>12%</td></tr><tr data-release="2025-10-17"><td>8</td><td>タイトル 008</td><td>2025-10-17</td><td></td><td>1556</td><td>+30.8</td><td>68%</td><td>18%</td><td>13%</td></tr><tr data-release="2025-10-16"><td>9</td><td>タイトル 009</td><td>2025-10-16</td><td></td><td>1563</td><td>+30.9</td><td>69%</td><td>19%</td><td>14%</td></tr><tr data-release="2025-10-15"><td>10</td><td>タイトル 010</td><td>2025-10-15</td><td></td><td>1570</td><td>+31.0</td><td>70%</td><td>20%</td><td>15%</td></tr><tr data-release="2025-10-14"><td>11</td><td>タイトル 011</td><td>2025-10-14</td><td></td><td>1577</td><td>+31.1</td><td>71%</td><td>21%</td><td>16%</td></tr><tr data-release="2025-10-13"><td>12</td><td>タイトル 012</td><td>2025-10-13</td><td></td><td>1584</td><td>+31.2</td><td>72%</td><td>22%</td><td>17%</td></tr><tr data-release="2025-10-12"><td>13</td><td>タイトル 013</td><td>2025-10-12</td><td></td><td>1591</td><td>+31.3</td><td>73%</td><td>23%</td><td>18%</td></tr><tr data-release="2025-10-11"><td>14</td><td>タイトル 014</td><td>2025-10-11</td><td></td><td>1598</td><td>+31.4</td><td>74%</td><td>24%</td><td>19%</td></tr><tr data-release="2025-10-10"><td>15</td><td>タイトル 015</td><td>2025-10-10</td><td></td><td>1605</td><td>+31.5</td><td>75%</td><td>25%</td><td>20%</td></tr><tr data-release="2025-10-09"><td>16</td><td>タイトル 016</td><td>2025-10-09</td><td></td><td>1612</td><td>+31.6</td><td>76%</td><td>26%</td><td>21%</td></tr><tr data-release="2025-10-08"><td>17</td><td>タイトル 017</td><td>2025-10-08</td><td></td><td>1619</td><td>+31.7</td><td>77%</td><td>27%</td><td>22%</td></tr><tr data-release="2025-10-07"><td>18</td><td>タイトル 018</td><td>2025-10-07</td><td></td><td>1626</td><td>+31.8</td><td>78%</td><td>28%</td><td>23%</td></tr><tr data-release="2025-10-06"><td>19</td><td>タイトル 019</td><td>2025-10-06</td><td></td><td>1633</td><td>+31.9</td><td>79%</td><td>29%</td><td>24%</td></tr><tr data-release="2025-10-17"><td>20</td><td>タイトル 020</td><td>2025-10-17</td><td></td><td>1640</td><td>+32.0</td><td>80%</td><td>10%</td><td>25%</td></tr><tr data-release="2025-10-16"><td>21</td><td>タイトル 021</td><td>2025-10-16</td><td></td><td>1647</td><td>+32.1</td><td>81%</td><td>11%</td><td>26%</td></tr><tr data-release="2025-10-15"><td>22</td><td>タイトル 022</td><td>2025-10-15</td><td></td><td>1654</td><td>+32.2</td><td>82%</td><td>12%</td><td>27%</td></tr><tr data-release="2025-10-14"><td>23</td><td>タイトル 023</td><td>2025-10-14</td><td></td><td>1661</td><td>+32.3</td><td>83%</td><td>13%</td><td>28%</td></tr><tr data-release="2025-10-13"><td>24</td><td>タイトル 024</td><td>2025-10-13</td><td></td><td>1668</td><td>+32.4</td><td>84%</td><td>14%</td><td>29%</td></tr><tr data-release="2025-10-12"><td>25</td><td>タイトル 025</td><td>2025-10-12</td><td></td><td>1675</td><td>+32.5</td><td>85%</td><td>15%</td><td>5%</td></tr><tr data-release="2025-10-11"><td>26</td><td>タイトル 026</td><td>2025-10-11</td><td></td><td>1682</td><td>+32.6</td><td>86%</td><td>16%</td><td>6%</td></tr><tr data-release="2025-10-10"><td>27</td><td>タイトル 027</td><td>2025-10-10</td><td></td><td>1689</td><td>+32.7</td><td>87%</td><td>17%</td><td>7%</td></tr><tr data-release="2025-10-25"><td>28</td><td>タイトル 028</td><td>2025-10-25</td><td></td><td>1696</td><td>+32.8</td><td>88%</td><td>18%</td><td>8%</td></tr><tr data-release="2025-10-24"><td>29</td><td>タイトル 029</td><td>2025-10-24</td><td></td><td>1703</td><td>+32.9</td><td>89%</td><td>19%</td><td>9%</td></tr><tr data-release="2025-10-23"><td>30</td><td>タイトル 030</td><td>2025-10-23</td><td></td><td>1710</td><td>+33.0</td><td>60%</td><td>20%</td><td>10%</td></tr><tr data-release="2025-10-22"><td>31</td><td>タイトル 031</td><td>2025-10-22</td><td></td><td>1717</td><td>+33.1</td><td>61%</td><td>21%</td><td>11%</td></tr><tr data-release="2025-10-21"><td>32</td><td>タイトル 032</td><td>2025-10-21</td><td></td><td>1724</td><td>+33.2</td><td>62%</td><td>22%</td><td>12%</td></tr><tr data-release="2025-10-20"><td>33</td><td>タイトル 033</td><td>2025-10-20</td><td></td><td>1731</td><td>+33.3</td><td>63%</td><td>23%</td><td>13%</td></tr><tr data-release="2025-10-19"><td>34</td><td>タイトル 034</td><td>2025-10-19</td><td></td><td>1738</td><td>+33.4</td><td>64%</td><td>24%</td><td>14%</td></tr><tr data-release="2025-10-18"><td>35</td><td>タイトル 035</td><td>2025-10-18</td><td></td><td>1745</td><td>+30.0</td><td>65%</td><td>25%</td><td>15%</td></tr><tr data-release="2025-10-17"><td>36</td><td>タイトル 036</td><td>2025-10-17</td><td></td><td>1752</td><td>+30.1</td><td>66%</td><td>26%</td><td>16%</td></tr><tr data-release="2025-10-16"><td>37</td><td>タイトル 037</td><td>2025-10-16</td><td></td><td>1759</td><td>+30.2</td><td>67%</td><td>27%</td><td>17%</td></tr><tr data-release="2025-10-15"><td>38</td><td>タイトル 038</td><td>2025-10-15</td><td></td><td>1766</td><td>+30.3</td><td>68%</td><td>28%</td><td>18%</td></tr><tr data-release="2025-10-14"><td>39</td><td>タイトル 039</td><td>2025-10-14</td><td></td><td>1773</td><td>+30.4</td><td>69%</td><td>29%</td><td>19%</td></tr><tr data-release="2025-10-13"><td>40</td><td>タイトル 040</td><td>2025-10-13</td><td></td><td>1780</td><td>+30.5</td><td>70%</td><td>10%</td><td>20%</td></tr><tr data-release="2025-10-12"><td>41</td><td>タイトル 041</td><td>2025-10-12</td><td></td><td>1787</td><td>+30.6</td><td>71%</td><td>11%</td><td>21%</td></tr><tr data-release="2025-10-11"><td>42</td><td>タイトル 042</td><td>2025-10-11</td><td></td><td>1794</td><td>+30.7</td><td>72%</td><td>12%</td><td>22%</td></tr><tr data-release="2025-10-10"><td>43</td><td>タイトル 043</td><td>2025-10-10</td><td></td><td>1801</td><td>+30.8</td><td>73%</td><td>13%</td><td>23%</td></tr><tr data-release="2025-10-09"><td>44</td><td>タイトル 044</td><td>2025-10-09</td><td></td><td>1808</td><td>+30.9</td><td>74%</td><td>14%</td><td>24%</td></tr><tr data-release="2025-10-08"><td>45</td><td>タイトル 045</td><td>2025-10-08</td><td></td><td>1815</td><td>+31.0</td><td>75%</td><td>15%</td><td>25%</td></tr><tr data-release="2025-10-07"><td>46</td><td>タイトル 046</td><td>2025-10-07</td><td></td><td>1822</td><td>+31.1</td><td>76%</td><td>16%</td><td>26%</td></tr><tr data-release="2025-10-06"><td>47</td><td>タイトル 047</td><td>2025-10-06</td><td></td><td>1829</td><td>+31.2</td><td>77%</td><td>17%</td><td>27%</td></tr><tr data-release="2025-10-17"><td>48</td><td>タイトル 048</td><td>2025-10-17</td><td></td><td>1836</td><td>+31.3</td><td>78%</td><td>18%</td><td>28%</td></tr><tr data-release="2025-10-16"><td>49</td><td>タイトル 049</td><td>2025-10-16</td><td></td><td>1843</td><td>+31.4</td><td>79%</td><td>19%</td><td>29%</td></tr><tr data-release="2025-10-15"><td>50</td><td>タイトル 050</td><td>2025-10-15</td><td></td><td>1850</td><td>+31.5</td><td>80%</td><td>20%</td><td>5%</td></tr><tr data-release="2025-10-14"><td>51</td><td>タイトル 051</td><td>2025-10-14</td><td></td><td>1857</td><td>+31.6</td><td>81%</td><td>21%</td><td>6%</td></tr><tr data-release="2025-10-13"><td>52</td><td>タイトル 052</td><td>2025-10-13</td><td></td><td>1864</td><td>+31.7</td><td>82%</td><td>22%</td><td>7%</td></tr><tr data-release="2025-10-12"><td>53</td><td>タイトル 053</td><td>2025-10-12</td><td></td><td>1871</td><td>+31.8</td><td>83%</td><td>23%</td><td>8%</td></tr><tr data-release="2025-10-11"><td>54</td><td>タイトル 054</td><td>2025-10-11</td><td></td><td>1878</td><td>+31.9</td><td>84%</td><td>24%</td><td>9%</td></tr><tr data-release="2025-10-10"><td>55</td><td>タイトル 055</td><td>2025-10-10</td><td></td><td>1885</td><td>+32.0</td><td>85%</td><td>25%</td><td>10%</td></tr><tr data-release="2025-10-25"><td>56</td><td>タイトル 056</td><td>2025-10-25</td><td></td><td>1892</td><td>+32.1</td><td>86%</td><td>26%</td><td>11%</td></tr><tr data-release="2025-10-24"><td>57</td><td>タイトル 057</td><td>2025-10-24</td><td></td><td>1899</td><td>+32.2</td><td>87%</td><td>27%</td><td>12%</td></tr><tr data-release="2025-10-23"><td>58</td><td>タイトル 058</td><td>2025-10-23</td><td></td><td>1906</td><td>+32.3</td><td>88%</td><td>28%</td><td>13%</td></tr><tr data-release="2025-10-22"><td>59</td><td>タイトル 059</td><td>2025-10-22</td><td></td><td>1913</td><td>+32.4</td><td>89%</td><td>29%</td><td>14%</td></tr><tr data-release="2025-10-21"><td>60</td><td>タイトル 060</td><td>2025-10-21</td><td></td><td>1920</td><td>+32.5</td><td>60%</td><td>10%</td><td>15%</td></tr><tr data-release="2025-10-20"><td>61</td><td>タイトル 061</td><td>2025-10-20</td><td></td><td>1927</td><td>+32.6</td><td>61%</td><td>11%</td><td>16%</td></tr><tr data-release="2025-10-19"><td>62</td><td>タイトル 062</td><td>2025-10-19</td><td></td><td>1934</td><td>+32.7</td><td>62%</td><td>12%</td><td>17%</td></tr><tr data-release="2025-10-18"><td>63</td><td>タイトル 063</td><td>2025-10-18</td><td></td><td>1941</td><td>+32.8</td><td>63%</td><td>13%</td><td>18%</td></tr><tr data-release="2025-10-17"><td>64</td><td>タイトル 064</td><td>2025-10-17</td><td></td><td>1948</td><td>+32.9</td><td>64%</td><td>14%</td><td>19%</td></tr><tr data-release="2025-10-16"><td>65</td><td>タイトル 065</td><td>2025-10-16</td><td></td><td>1955</td><td>+33.0</td><td>65%</td><td>15%</td><td>20%</td></tr><tr data-release="2025-10-15"><td>66</td><td>タイトル 066</td><td>2025-10-15</td><td></td><td>1962</td><td>+33.1</td><td>66%</td><td>16%</td><td>21%</td></tr><tr data-release="2025-10-14"><td>67</td><td>タイトル 067</td><td>2025-10-14</td><td></td><td>1969</td><td>+33.2</td><td>67%</td><td>17%</td><td>22%</td></tr><tr data-release="2025-10-13"><td>68</td><td>タイトル 068</td><td>2025-10-13</td><td></td><td>1976</td><td>+33.3</td><td>68%</td><td>18%</td><td>23%</td></tr><tr data-release="2025-10-12"><td>69</td><td>タイトル 069</td><td>2025-10-12</td><td></td><td>1983</td><td>+33.4</td><td>69%</td><td>19%</td><td>24%</td></tr><tr data-release="2025-10-11"><td>70</td><td>タイトル 070</td><td>2025-10-11</td><td></td><td>1990</td><td>+30.0</td><td>70%</td><td>20%</td><td>25%</td></tr><tr data-release="2025-10-10"><td>71</td><td>タイトル 071</td><td>2025-10-10</td><td></td><td>1997</td><td>+30.1</td><td>71%</td><td>21%</td><td>26%</td></tr><tr data-release="2025-10-09"><td>72</td><td>タイトル 072</td><td>2025-10-09</td><td></td><td>2004</td><td>+30.2</td><td>72%</td><td>22%</td><td>27%</td></tr><tr data-release="2025-10-08"><td>73</td><td>タイトル 073</td><td>2025-10-08</td><td></td><td>2011</td><td>+30.3</td><td>73%</td><td>23%</td><td>28%</td></tr><tr data-release="2025-10-07"><td>74</td><td>タイトル 074</td><td>2025-10-07</td><td></td><td>2018</td><td>+30.4</td><td>74%</td><td>24%</td><td>29%</td></tr><tr data-release="2025-10-06"><td>75</td><td>タイトル 075</td><td>2025-10-06</td><td></td><td>2025</td><td>+30.5</td><td>75%</td><td>25%</td><td>5%</td></tr><tr data-release="2025-10-17"><td>76</td><td>タイトル 076</td><td>2025-10-17</td><td></td><td>2032</td><td>+30.6</td><td>76%</td><td>26%</td><td>6%</td></tr><tr data-release="2025-10-16"><td>77</td><td>タイトル 077</td><td>2025-10-16</td><td></td><td>2039</td><td>+30.7</td><td>77%</td><td>27%</td><td>7%</td></tr><tr data-release="2025-10-15"><td>78</td><td>タイトル 078</td><td>2025-10-15</td><td></td><td>2046</td><td>+30.8</td><td>78%</td><td>28%</td><td>8%</td></tr><tr data-release="2025-10-14"><td>79</td><td>タイトル 079</td><td>2025-10-14</td><td></td><td>2053</td><td>+30.9</td><td>79%</td><td>29%</td><td>9%</td></tr><tr data-release="2025-10-13"><td>80</td><td>タイトル 080</td><td>2025-10-13</td><td></td><td>2060</td><td>+31.0</td><td>80%</td><td>10%</td><td>10%</td></tr><tr data-release="2025-10-12"><td>81</td><td>タイトル 081</td><td>2025-10-12</td><td></td><td>2067</td><td>+31.1</td><td>81%</td><td>11%</td><td>11%</td></tr><tr data-release="2025-10-11"><td>82</td><td>タイトル 082</td><td>2025-10-11</td><td></td><td>2074</td><td>+31.2</td><td>82%</td><td>12%</td><td>12%</td></tr><tr data-release="2025-10-10"><td>83</td><td>タイトル 083</td><td>2025-10-10</td><td></td><td>2081</td><td>+31.3</td><td>83%</td><td>13%</td><td>13%</td></tr><tr data-release="2025-10-25"><td>84</td><td>タイトル 084</td><td>2025-10-25</td><td></td><td>2088</td><td>+31.4</td><td>84%</td><td>14%</td><td>14%</td></tr><tr data-release="2025-10-24"><td>85</td><td>タイトル 085</td><td>2025-10-24</td><td></td><td>2095</td><td>+31.5</td><td>85%</td><td>15%</td><td>15%</td></tr><tr data-release="2025-10-23"><td>86</td><td>タイトル 086</td><td>2025-10-23</td><td></td><td>2102</td><td>+31.6</td><td>86%</td><td>16%</td><td>16%</td></tr><tr data-release="2025-10-22"><td>87</td><td>タイトル 087</td><td>2025-10-22</td><td></td><td>2109</td><td>+31.7</td><td>87%</td><td>17%</td><td>17%</td></tr><tr data-release="2025-10-21"><td>88</td><td>タイトル 088</td><td>2025-10-21</td><td></td><td>2116</td><td>+31.8</td><td>88%</td><td>18%</td><td>18%</td></tr><tr data-release="2025-10-20"><td>89</td><td>タイトル 089</td><td>2025-10-20</td><td></td><td>2123</td><td>+31.9</td><td>89%</td><td>19%</td><td>19%</td></tr><tr data-release="2025-10-19"><td>90</td><td>タイトル 090</td><td>2025-10-19</td><td></td><td>2130</td><td>+32.0</td><td>60%</td><td>20%</td><td>20%</td></tr><tr data-release="2025-10-18"><td>91</td><td>タイトル 091</td><td>2025-10-18</td><td></td><td>2137</td><td>+32.1</td><td>61%</td><td>21%</td><td>21%</td></tr><tr data-release="2025-10-17"><td>92</td><td>タイトル 092</td><td>2025-10-17</td><td></td><td>2144</td><td>+32.2</td><td>62%</td><td>22%</td><td>22%</td></tr><tr data-release="2025-10-16"><td>93</td><td>タイトル 093</td><td>2025-10-16</td><td></td><td>2151</td><td>+32.3</td><td>63%</td><td>23%</td><td>23%</td></tr><tr data-release="2025-10-15"><td>94</td><td>タイトル 094</td><td>2025-10-15</td><td></td><td>2158</td><td>+32.4</td><td>64%</td><td>24%</td><td>24%</td></tr><tr data-release="2025-10-14"><td>95</td><td>タイトル 095</td><td>2025-10-14</td><td></td><td>2165</td><td>+32.5</td><td>65%</td><td>25%</td><td>25%</td></tr><tr data-release="2025-10-13"><td>96</td><td>タイトル 096</td><td>2025-10-13</td><td></td><td>2172</td><td>+32.6</td><td>66%</td><td>26%</td><td>26%</td></tr><tr data-release="2025-10-12"><td>97</td><td>タイトル 097</td><td>2025-10-12</td><td></td><td>2179</td><td>+32.7</td><td>67%</td><td>27%</td><td>27%</td></tr><tr data-release="2025-10-11"><td>98</td><td>タイトル 098</td><td>2025-10-11</td><td></td><td>2186</td><td>+32.8</td><td>68%</td><td>28%</td><td>28%</td></tr><tr data-release="2025-10-10"><td>99</td><td>タイトル 099</td><td>2025-10-10</td><td></td><td>2193</td><td>+32.9</td><td>69%</td><td>29%</td><td>29%</td></tr><tr data-release="2025-10-09"><td>100</td><td>タイトル 100</td><td>2025-10-09</td><td></td><td>2200</td><td>+33.0</td><td>70%</td><td>10%</td><td>5%</td></tr></tbody>
+</table></div>
+</div>
+</div>
+<!-- 4) 顧客ロイヤルティ・購買行動（名称変更） -->
+<h2 class="section-title">顧客ロイヤルティ・購買行動</h2>
+<div class="dashboard-grid loyalty-row"><div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-cyan">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 1l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M3 11V9a4 4 0 014-4h14" stroke-linecap="round" stroke-width="2"></path>
+<path d="M7 23l-4-4 4-4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M21 13v2a4 4 0 01-4 4H3" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">鑑賞頻度別 構成比 </h3>
+</div>
+<div class="card-content"><canvas id="kpiFreqChart"></canvas></div>
+</div><div class="card"><div class="card-title-with-icon"><div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="9" stroke-width="2"></circle>
+<path d="M12 7v6l4 2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">直近の映画館鑑賞</h3></div><div class="card-content"><canvas id="lastCinemaVisitChart"></canvas></div></div><div class="card"><div class="card-title-with-icon"><div class="icon-container bg-teal">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 8h13a4 4 0 010 8H6a3 3 0 01-3-3V8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M16 8h2a3 3 0 010 6h-2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M6 20h10" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">鑑賞日の過ごし方</h3></div><div class="card-content"><canvas id="movieDaySpendChart"></canvas></div></div><div class="card"><div class="card-title-with-icon"><div class="icon-container bg-green">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M4 4v16" stroke-linecap="round" stroke-width="2"></path>
+<path d="M4 4h10l-2 4 2 4H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">鑑賞決定タイミング </h3></div><div class="card-content"><canvas id="revenueTimingChart"></canvas></div></div><div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-green">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 9a3 3 0 003-3h12a3 3 0 003 3v6a3 3 0 00-3 3H6a3 3 0 00-3-3V9z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<line stroke-dasharray="4 2" stroke-width="2" x1="12" x2="12" y1="6" y2="18"></line>
+</svg>
+</div>
+<h3 class="card-title">チケット購入チャネル </h3>
+</div>
+<div class="card-content">
+<canvas id="ticketPurchaseChart"></canvas>
+</div>
+</div><div class="card mini-card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-purple">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect height="18" rx="2" ry="2" stroke-width="2" width="18" x="3" y="4"></rect>
+<line stroke-width="2" x1="16" x2="16" y1="2" y2="6"></line>
+<line stroke-width="2" x1="8" x2="8" y1="2" y2="6"></line>
+<line stroke-width="2" x1="3" x2="21" y1="10" y2="10"></line>
+</svg>
+</div>
+<h3 class="card-title">鑑賞日時パターン </h3>
+</div>
+<div class="card-content" style="min-height:180px;">
+<canvas id="profileTimeSlotChart"></canvas>
+<style>#profileTimeSlotChart{height:100% !important;min-height:400px !important;}</style>
+</div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-teal">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect height="12" rx="2" stroke-width="2" width="18" x="3" y="7"></rect>
+<path d="M3 7l2-4 6 4 2-4 6 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">鑑賞フォーマット</h3>
+</div>
+<div class="card-content">
+<canvas id="viewingFormatChart"></canvas>
+</div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-red">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 1l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M3 11V9a4 4 0 0 1 4-4h14" stroke-linecap="round" stroke-width="2"></path>
+<path d="M7 23l-4-4 4-4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M21 13v2a4 4 0 0 1-4 4H3" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">リピート鑑賞率</h3>
+</div>
+<div class="card-content">
+<canvas id="repeatViewingChart"></canvas>
+</div>
+</div>
+</div>
+<h2 class="section-title">来場動機・認知経路</h2>
+<div class="dashboard-grid motivations-row">
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M5 3l2 4 4 2-4 2-2 4-2-4-4-2 4-2 2-4z" stroke-linejoin="round" stroke-width="2" transform="translate(7 3)"></path>
+</svg>
+</div>
+<h3 class="card-title">期待していた点 </h3>
+</div>
+<div class="card-content"><canvas id="motivationExpectationChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 11v2l10 4V7L3 11z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+<path d="M14 7a4 4 0 004-4" stroke-linecap="round" stroke-width="2"></path>
+<path d="M14 17a4 4 0 004 4" stroke-linecap="round" stroke-width="2"></path>
+<path d="M7 13l-1 5" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">最初の接触チャネル </h3>
+</div>
+<div class="card-content"><canvas id="discoveryFirstTouchChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="9" stroke-width="2"></circle>
+<circle cx="12" cy="12" r="5" stroke-width="2"></circle>
+<circle cx="12" cy="12" r="1" stroke-width="2"></circle>
+</svg>
+</div>
+<h3 class="card-title">観ようと決めた主因 </h3>
+</div>
+<div class="card-content"><canvas id="decisionMainReasonChart"></canvas></div>
+</div>
+<div class="card">
+<div class="card-title-with-icon">
+<div class="icon-container bg-blue">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="card-title">“最後のひと押し” </h3>
+</div>
+<div class="card-content"><canvas id="lastPushChart"></canvas></div>
+</div>
+</div>
+<h2 class="section-title">課題と魅力</h2>
+<div class="dashboard-grid issues-row" style="font-size:1rem">
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-yellow">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M5 3l2 4 4 2-4 2-2 4-2-4-4-2 4-2 2-4z" stroke-linejoin="round" stroke-width="2" transform="translate(7 3)"></path>
+</svg>
+</div><h3 class="card-title">映画館の魅力 Top 5 </h3></div><div class="card-content"><canvas id="issuesCharmRankChart"></canvas></div></div>
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-red">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 2l10 18H2L12 2z" stroke-linejoin="round" stroke-width="2"></path>
+<line stroke-linecap="round" stroke-width="2" x1="12" x2="12" y1="9" y2="13"></line>
+<circle cx="12" cy="17" r="1"></circle>
+</svg>
+</div><h3 class="card-title">鑑賞マナー懸念点 ワースト3 </h3></div><div class="card-content"><canvas id="issuesMannerRankChart"></canvas></div></div>
+<div class="card"><div class="card-title-with-icon"><div class="icon-container bg-pink">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect height="12" rx="2" stroke-width="2" width="18" x="3" y="7"></rect>
+<path d="M3 7l2-4 6 4 2-4 6 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div><h3 class="card-title">「映画館で観たい」ジャンル </h3></div><div class="card-content"><canvas id="issuesGenreRankChart"></canvas></div></div>
+<div class="card mini-card" style="font-size:1rem">
+<div class="card-title-with-icon">
+<div class="icon-container bg-red">
+<svg fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M7 7l10 10" stroke-linecap="round" stroke-width="2"></path>
+<path d="M3 11l8 8 10-10-8-8H7L3 7v4z" stroke-linejoin="round" stroke-width="2"></path>
+<circle cx="9" cy="9" r="1"></circle>
+</svg>
+</div>
+<h3 class="card-title">課題キーワード</h3>
+</div>
+<div class="card-content" style="min-height:auto; align-items:flex-start;;font-size:1rem">
+<div class="keyword-tags" style="font-size:1rem">
+<span class="keyword-tag" style="font-size:1rem">飲食購入率低下</span>
+<span class="keyword-tag">スマホ光・会話</span>
+<span class="keyword-tag">静寂ニーズ対応</span>
+<span class="keyword-tag">一人席導線</span>
+<span class="keyword-tag">当日〜3日前訴求</span>
+<span class="keyword-tag">マナー啓発動画</span>
+<span class="keyword-tag">モバイルオーダー強化</span>
+<span class="keyword-tag">遅枠の静寂回</span>
+</div>
+</div>
+</div>
+<!-- 総評カード -->
+<div class="card col-span-full summary-card" style="font-size:1rem">
+<div class="card-title-with-icon">
+<div class="icon-container bg-orange"><svg fill="currentColor" viewbox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 2c-1.751 0-3.41.4-4.92 1.152a.75.75 0 00-.517 1.082l.842 2.525a.75.75 0 001.33-.442L6.17 4.1a8.52 8.52 0 013.83 0l-.564 2.256a.75.75 0 001.33.442l.842-2.525a.75.75 0 00-.517-1.082C13.41 2.4 11.75 2 10 2z" fill-rule="evenodd"></path></svg></div>
+<h3 class="card-title">総評（課題のまとめと考えられる対策）</h3>
+</div>
+<div class="card-content" style="min-height:auto; align-items:stretch;;font-size:1rem">
+<div class="summary-flex" style="font-size:1rem"><div class="summary-column" style="font-size:1rem"><h4 style="margin:.2em 0">課題サマリー</h4><ul>
+<li style="font-size:1rem">飲食購入率が短期的に低下（直近3日で -1.2%）— 売店収益への影響懸念。</li>
+<li>マナー起因の体験阻害（会話・スマホ光）— 体験満足度維持のボトルネック。</li>
+<li style="font-size:1rem">おひとりさま比率の高止まり— 個人最適のUX設計が未充足の可能性。</li>
+</ul></div><div class="summary-column"><h4 style="margin:.2em 0">想定対策</h4><ul>
+<li>売店：人気商品の“時限割引”とモバイルオーダー導線強化（開場30分前のPush）。</li>
+<li>マナー：入場前アテンション動画の刷新＋上映前15分の館内照度・サインで注意喚起。</li>
+<li>おひとりさま：一人席ブロックの明示、静音スクリーンや遅枠の静寂回を定常化。</li>
+<li>ファネル：鑑賞決定が「2–3日前」に偏重→そのタイミングに合わせたSNS/会員プッシュ。</li>
+</ul></div></div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<script>
+    Chart.defaults.font.family = 'Inter, "Noto Sans JP", sans-serif';
+    Chart.defaults.color = 'var(--text-secondary)';
+    Chart.register(ChartDataLabels);
+    function getCssVar(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
+    const chartColors = {
+      primary:getCssVar('--chart-color-1'), primaryLight:getCssVar('--chart-color-2'), teal:getCssVar('--chart-color-3'), sky:getCssVar('--chart-color-4'), purple:getCssVar('--chart-color-5'), amber:getCssVar('--chart-color-6'), positive:getCssVar('--chart-positive'), negative:getCssVar('--chart-negative'), gray:getCssVar('--chart-gray')
+    };
+    const defaultChartOptions={responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'var(--text-secondary)',padding:15,boxWidth:10,usePointStyle:true,pointStyle:'rectRounded'}},tooltip:{backgroundColor:'rgba(30,41,59,.9)',titleColor:'#fff',bodyColor:'#e2e8f0',padding:10,cornerRadius:4,titleFont:{weight:'600'},bodyFont:{weight:'500'}},datalabels:{display:false}},scales:{x:{ticks:{color:'var(--text-light)',font:{size:10}},grid:{display:false},border:{display:false}},y:{ticks:{color:'var(--text-light)',font:{size:10}},grid:{color:'var(--border-color)',drawBorder:false},border:{display:false}}}};
+    const lineDefaultOptions={...defaultChartOptions,tension:.1,elements:{point:{radius:2}},plugins:{...defaultChartOptions.plugins,datalabels:{display:false}}};
+    const barDefaultOptions={...defaultChartOptions,elements:{bar:{borderRadius:3}},categoryPercentage:.6,barPercentage:.8,plugins:{...defaultChartOptions.plugins,datalabels:{display:true,anchor:'end',align:'top',offset:4,color:'var(--text-secondary)',font:{size:10},formatter:(v)=>v+'%'}}};
+    const barHorizontalOptions={...defaultChartOptions,indexAxis:'y',barThickness:16,scales:{x:{display:false},y:{...defaultChartOptions.scales.y,grid:{display:false}}},plugins:{...defaultChartOptions.plugins,datalabels:{display:true,anchor:'end',align:'end',offset:-6,color:'white',font:{weight:'bold',size:11},formatter:(v)=>v+'%'}}};
+
+    window.myCharts = {};
+
+    const trendLabels = ['23年11月','23年12月','24年1月','24年2月','24年3月','24年4月','24年5月','24年6月','24年7月','24年8月','24年9月','24年10月','24年11月','24年12月','25年1月','25年2月','25年3月','25年4月','25年5月','25年6月','25年7月','25年8月','25年9月','25年10月'];
+    
+    const trendSeries = {
+      expcsat: { label: '劇場体験 総合満足度 推移 ', color: chartColors.primary, data: [11.5,12.0,11.8,12.2,12.5,12.8,13.0,12.7,13.3,13.8,13.5,14.0,13.7,14.1,13.9,14.0,14.5,12.1,13.5,13.0,14.2,15.5,14.8,15.2] },
+      titlecsat: { label: '作品 満足度(Top5) 推移', color: chartColors.teal, data: [47.0,47.5,47.8,48.0,48.2,48.3,48.1,48.4,48.6,48.9,49.1,49.0,48.8,49.2,49.4,49.0,49.1,49.3,49.0,48.7,48.9,49.0,48.2,48.5] },
+      fnb: { label: '飲食購入率 推移', color: chartColors.amber, data: [60,59,58,58,59,60,61,60,61,62,60,59,60,61,60,59,60,59,60,59,60,59,59,58] },
+      responses: { label: '総回答数 推移', color: chartColors.purple, data: [8000,8200,7900,8100,8300,8400,8600,8800,9000,9100,9300,9400,9600,9800,9900,10000,10100,9800,10400,10600,10800,10900,10700,10850] },
+      highfreq: { label: '高頻度来場比率 推移', color: chartColors.primary, data: [48,48.5,48.8,49,49.2,49.5,49.7,49.8,50,50.2,50.1,50.3,50.0,50.4,50.2,50.1,50.0,49.8,50.2,50.1,50.3,50.4,49.9,50.0] },
+      newdormant: { label: '休眠・新規来場比率 推移', color: chartColors.teal, data: [11.0,11.2,11.3,11.4,11.6,11.8,12.0,12.1,12.3,12.5,12.6,12.8,12.7,12.9,12.8,12.7,12.6,12.7,12.8,12.9,13.0,13.1,13.0,13.0] },
+      solo: { label: 'おひとりさま比率 推移', color: chartColors.amber, data: [40.0,40.5,41.0,41.2,41.5,41.8,42.0,42.1,42.2,42.3,42.4,42.5,42.3,42.6,42.4,42.5,42.6,42.4,42.5,42.4,42.5,42.5,42.4,42.5] }
+    };
+
+
+    function initMainTrend(){
+      const ctx = document.getElementById('kpiNpsTrendChart').getContext('2d');
+      const initial = trendSeries.expcsat;
+      window.myCharts.kpiNpsTrendChart = new Chart(ctx,{type:'line',data:{labels:trendLabels,datasets:[{label:initial.label,data:initial.data,borderColor:initial.color,backgroundColor:initial.color,borderWidth:2,pointRadius:2}]},options:{...lineDefaultOptions,plugins:{legend:{display:false},datalabels:lineDefaultOptions.plugins.datalabels}}});
+      document.getElementById('kpiTrendChartTitle').textContent = initial.label;
+    }
+    function updateMainTrend(key){
+      const meta = trendSeries[key];
+      if(!meta || !window.myCharts.kpiNpsTrendChart) return;
+      const ch = window.myCharts.kpiNpsTrendChart;
+      ch.data.datasets[0].data = meta.data;
+      ch.data.datasets[0].label = meta.label;
+      ch.data.datasets[0].borderColor = meta.color;
+      ch.data.datasets[0].backgroundColor = meta.color;
+      ch.update();
+      document.getElementById('kpiTrendChartTitle').textContent = meta.label;
+    }
+    function initSparklines(){
+      const sparkOpt = { ...lineDefaultOptions, plugins:{...lineDefaultOptions.plugins, legend:{display:false}}, scales:{x:{display:false}, y:{display:false}} };
+      const items = [
+        { id:'spark-responses', key:'responses', color:trendSeries.responses.color },
+        { id:'spark-titlecsat', key:'titlecsat', color:trendSeries.titlecsat.color },
+        { id:'spark-expcsat', key:'expcsat', color:trendSeries.expcsat.color },
+        { id:'spark-fnb', key:'fnb', color:trendSeries.fnb.color },
+        { id:'spark-highfreq', key:'highfreq', color:trendSeries.highfreq.color },
+        { id:'spark-newdormant', key:'newdormant', color:trendSeries.newdormant.color },
+        { id:'spark-solo', key:'solo', color:trendSeries.solo.color }
+      ];
+      items.forEach(it=>{
+        const el = document.getElementById(it.id);
+        if(!el) return;
+        new Chart(el.getContext('2d'), { type:'line', data:{ labels: trendLabels, datasets:[{ data: trendSeries[it.key].data, borderColor: it.color, backgroundColor: it.color, borderWidth:1 }] }, options: sparkOpt });
+      });
+      document.querySelectorAll('.trend-btn').forEach(btn=>{
+        btn.addEventListener('click', ()=>{ updateMainTrend(btn.dataset.metric); });
+      });
+    }
+    function initProfile(){
+      const g1 = document.getElementById('profileGenderChart').getContext('2d');
+      new Chart(g1,{type:'doughnut',data:{labels:['男性','女性','他'],datasets:[{data:[48,50,2],backgroundColor:['#6D5BC7','#7764CF','#816DD7','#8B77DF','#9580E7','#9F89ED','#A992F1','#B39BF4','#BDA4F6','#C7ADF8']}]},options:{...defaultChartOptions,cutout:'70%',plugins:{...defaultChartOptions.plugins}}});
+      const g2 = document.getElementById('profileAgeChart').getContext('2d');
+      new Chart(g2,{type:'bar',data:{labels:['10代','20代','30代','40代','50代','60代+'],datasets:[{label:'構成比',data:[12,25,20,18,15,10],backgroundColor:chartColors.teal}]},options:{...barDefaultOptions,plugins:{...barDefaultOptions.plugins,legend:{display:false}}}});
+      const g3 = document.getElementById('profileAreaChart').getContext('2d');
+      new Chart(g3,{type:'bar',data:{labels:['東京都','神奈川県','埼玉県','千葉県','大阪府','兵庫県','愛知県','福岡県','北海道','静岡県'],datasets:[{label:'構成比',data:[30,20,15,12,8,7,6,5,4,3],backgroundColor:['#7B5FBF','#8E6AD8','#A184E3','#B59AF0','#C4A9F4']}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      const g4 = document.getElementById('profileTransportChart').getContext('2d');
+      new Chart(g4,{type:'doughnut',data:{labels:['公共交通機関','自家用車','徒歩','自転車'],datasets:[{data:[50,30,10,8],backgroundColor:[chartColors.primary,chartColors.teal,chartColors.primaryLight,chartColors.sky]}]},options:{...defaultChartOptions,cutout:'70%'}});
+      const g5 = document.getElementById('profileTimeChart').getContext('2d');
+      new Chart(g5,{type:'bar',data:{labels:['10分以内','10-30分','30-60分','60-90分','90分以上'],datasets:[{label:'構成比',data:[15,40,30,10,5],backgroundColor:['#E573A0','#F48FB1','#F8BBD0','#F3A0C3','#EC7AAE']}]},options:{...barDefaultOptions,plugins:{...barDefaultOptions.plugins,legend:{display:false}}}});
+      const g6el = document.getElementById('kpiFreqChart');
+      if (g6el) {
+        const g6 = g6el.getContext('2d');
+        new Chart(g6,{type:'doughnut',data:{labels:['ライト層 (年1-4回)','ミドル層 (年5-11回)','コア層 (年12回+)'],datasets:[{data:[45,30,25],backgroundColor:['#D2B48C','#A0522D','#8B4513']}]},options:{...defaultChartOptions,cutout:'70%'}});
+      }
+const g7el = document.getElementById('profileTimeSlotChart');
+      if (g7el) {
+        const g7 = g7el.getContext('2d');
+        new Chart(g7,{type:'bar',data:{labels:['平日午前','平日午後','平日夜','休日午前','休日午後','休日夜'],datasets:[{label:'来場比率',data:[5,10,20,15,30,20],backgroundColor:chartColors.primaryLight}]},options:{...barDefaultOptions,plugins:{...barDefaultOptions.plugins,legend:{display:false}}}});
+      }
+}
+    function initLoyalty(){
+      
+  
+  // リピート鑑賞率（ドーナツ）
+  try{
+    const elRep = document.getElementById('repeatViewingChart');
+    if(elRep){
+      const ctxRep = elRep.getContext('2d');
+      const labelsRep = ['初めて','2回目','3回目','4回目','5回目以上'];
+      const dataRep   = [70,18,7,3,2]; // TODO: 実データに差し替え
+      new Chart(ctxRep, {
+        type: 'doughnut',
+        data: {
+          labels: labelsRep,
+          datasets: [{
+            data: dataRep,
+            backgroundColor: ['#1e88e5','#f6c13a','#ef5350','#7e57c2','#8e24aa']
+          }]
+        },
+        options: { ...defaultChartOptions, cutout: '70%' }
+      });
+    }
+  }catch(e){ console.warn('repeatViewingChart init error', e); }
+// 鑑賞フォーマット（横棒・凡例非表示・データラベル常時表示）
+  try{
+    const elFmt = document.getElementById('viewingFormatChart');
+    if(elFmt){
+      const ctxFmt = elFmt.getContext('2d');
+      const labelsFmt = ['通常上映（2D字幕）','通常上映（2D吹替）','3D（字幕）','3D（吹替）','IMAX（字幕）','IMAX（吹替）','4DX/MX4D（字幕）','4DX/MX4D（吹替）','Dolby Cinema（字幕）','Dolby Cinema（吹替）','ScreenX（字幕）','ScreenX（吹替）','その他'];
+      const dataFmt = [22,18,6,5,8,7,4,3,4,3,2,2,1]; // TODO: 実データに差し替え
+      new Chart(ctxFmt, {
+        type: 'bar',
+        data: { 
+          labels: labelsFmt, 
+          datasets: [{ label: '構成比', data: dataFmt, backgroundColor: chartColors.primary, borderWidth: 0 }] 
+        },
+        options: { 
+          ...barHorizontalOptions,
+          plugins: { 
+            ...barHorizontalOptions.plugins,
+            legend: { display: false } 
+          } 
+        }
+      });
+    }
+  }catch(e){ console.warn('viewingFormatChart init error', e); }
+// 鑑賞日の過ごし方（横棒）
+      try{
+        const elSpend = document.getElementById('movieDaySpendChart');
+        if(elSpend){
+          const ctxSpend = elSpend.getContext('2d');
+          // 例：一緒に行った相手や前後の行動など。実データに置換想定
+          const labelsSpend = ['一人で過ごした','友人と過ごした','家族と過ごした','恋人と過ごした','鑑賞前に食事','鑑賞後に食事','買い物','カフェ','その他'];
+          const dataSpend = [35,20,18,12,28,26,22,15,5]; // TODO: 集計結果に置換
+          new Chart(ctxSpend, {
+            type:'bar',
+            data:{ labels: labelsSpend, datasets:[{ label:'構成比', data: dataSpend, backgroundColor: getCssVar('--chart-color-3') || '#5eead4', borderWidth:0 }]},
+            options:{ ...barHorizontalOptions, plugins:{ ...barHorizontalOptions.plugins, legend:{ display:false } } }
+          });
+        }
+      }catch(e){ console.warn('movieDaySpendChart init error', e); }
+
+
+      // 直近の映画館鑑賞（横棒）
+      try{
+        const elLast = document.getElementById('lastCinemaVisitChart');
+        if(elLast){
+          const ctxLast = elLast.getContext('2d');
+          const labelsLast = ['1週間以内','1ヶ月以内','3ヶ月以内','半年以内','1年以内','1年以上～3年未満','3年以上前','今回が初めての映画館鑑賞','覚えていない'];
+          const dataLast = [12,18,22,16,14,9,3,4,2]; // TODO: 集計結果に置換
+          new Chart(ctxLast, {
+            type:'bar',
+            data:{ labels: labelsLast, datasets:[{ label:'構成比', data: dataLast, backgroundColor: getCssVar('--chart-color-1') || '#64748b', borderWidth:0 }]},
+            options:{ ...barHorizontalOptions, plugins:{ ...barHorizontalOptions.plugins, legend:{ display:false } } }
+          });
+        }
+      }catch(e){ console.warn('lastCinemaVisitChart init error', e); }
+
+
+      // チケット購入チャネル 
+      try{
+        const t = document.getElementById('ticketPurchaseChart').getContext('2d');
+        new Chart(t,{
+          type:'bar',
+          data:{
+            labels:['当日窓口で','劇場の公式サイトで','前売り券（ムビチケ）を購入','映画GIFTを購入','映画サイトで','その他'],
+            datasets:[{label:'構成比',data:[25,30,20,5,15,5],backgroundColor:chartColors.primary}]
+          },
+          options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}
+        });
+      }catch(e){ console.warn('ticketPurchaseChart init error', e); }
+
+      const shareEl = document.getElementById('loyaltyShareChart');
+      if (shareEl) {
+        const ctx = shareEl.getContext('2d');
+        new Chart(ctx,{type:'bar',data:{labels:['TOHO','イオン','UC','109','MOVIX','Tジョイ','他','未定'],datasets:[{label:'シェア',data:[30,20,15,8,7,5,5,10],backgroundColor:chartColors.primary}]},options:{...barDefaultOptions,plugins:{...barDefaultOptions.plugins,legend:{display:false}}}});
+      }
+const prioEl = document.getElementById('loyaltyPriorityChart');
+      if (prioEl) {
+        const p = prioEl.getContext('2d');
+        new Chart(p,{type:'bar',data:{labels:['立地・アクセス','上映時間','設備','チケット料金','座席の快適さ'],datasets:[{label:'重視比率',data:[65,55,40,35,30],backgroundColor:chartColors.teal}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      }
+}
+    function initRevenue(){
+      const ctx = document.getElementById('revenueTimingChart').getContext('2d');
+      new Chart(ctx,{type:'doughnut',data:{labels:['当日','2-3日前','1週間前','それ以上前'],datasets:[{data:[30,40,20,10],backgroundColor:['#2e7d32','#388e3c','#66bb6a','#a5d6a7']}]},options:{...defaultChartOptions,cutout:'70%'}});
+    }
+    function initIssues(){
+      const c1=document.getElementById('issuesCharmRankChart').getContext('2d');
+      new Chart(c1,{type:'bar',data:{labels:['没入感','集中環境','イベント感','一体感','その他'],datasets:[{label:'魅力度',data:[75,55,30,10,5],backgroundColor:chartColors.primary}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      const c2=document.getElementById('issuesMannerRankChart').getContext('2d');
+      new Chart(c2,{type:'bar',data:{labels:['おしゃべり','スマホ光','座席キック','飲食音/匂'],datasets:[{label:'懸念度',data:[65,50,30,20],backgroundColor:chartColors.negative}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      const c3=document.getElementById('issuesGenreRankChart').getContext('2d');
+      new Chart(c3,{type:'bar',data:{labels:['アクション','SF/ファンタジー','アニメ','ミュージカル','サスペンス'],datasets:[{label:'観たい度',data:[60,58,45,30,25],backgroundColor:chartColors.teal}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+    }
+
+    /* === ランキング表ソート === */
+    const sortState = { col: null, dir: 'desc' };
+    function numericize(text){
+      return parseFloat(text.replace(/[+,％%]/g,'').replace(/,/g,''));
+    }
+    function sortTableBy(col){
+      const table = document.getElementById('rankingTable');
+      const tbody = table.querySelector('tbody');
+      const rows = Array.from(tbody.querySelectorAll('tr'));
+      const isNumeric = col !== 1; // 作品名以外は数値扱い
+      if(sortState.col === col){ sortState.dir = (sortState.dir === 'asc') ? 'desc' : 'asc'; }
+      else { sortState.col = col; sortState.dir = 'desc'; }
+      const dirFactor = sortState.dir === 'asc' ? 1 : -1;
+      rows.sort((a,b)=>{
+        const aT = a.children[col].innerText.trim();
+        const bT = b.children[col].innerText.trim();
+        const aV = isNumeric ? numericize(aT) : aT;
+        const bV = isNumeric ? numericize(bT) : bT;
+        if(aV < bV) return -1*dirFactor;
+        if(aV > bV) return 1*dirFactor;
+        return 0;
+      });
+      tbody.innerHTML = '';
+      rows.forEach(r=>tbody.appendChild(r));
+      document.querySelectorAll('.sort-btn').forEach(btn=>btn.classList.remove('active'));
+      const activeBtn = document.querySelector(`.sort-btn[data-col="${col}"]`);
+      if(activeBtn){
+        activeBtn.classList.add('active');
+        const caret = activeBtn.querySelector('.sort-caret');
+        document.querySelectorAll('.sort-caret').forEach(c=>{c.classList.remove('up','down');});
+        caret.classList.add(sortState.dir === 'asc' ? 'up' : 'down');
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded',()=>{
+      try{ initMotivations(); }catch(e){ console.warn('initMotivations error', e); }
+      try{ initMainTrend(); }catch(e){ console.warn('initMainTrend error', e); }
+      try{ initSparklines(); }catch(e){ console.warn('initSparklines error', e); }
+      try{ initProfile(); }catch(e){ console.warn('initProfile error', e); }
+      try{ initLoyalty(); }catch(e){ console.warn('initLoyalty error', e); }
+      try{ initRevenue(); }catch(e){ console.warn('initRevenue error', e); }
+      try{ initIssues(); }catch(e){ console.warn('initIssues error', e); }
+      document.querySelectorAll('.sort-btn[data-col]').forEach(btn=>{
+        btn.addEventListener('click',()=> sortTableBy(parseInt(btn.dataset.col,10)));
+      });
+    });
+  
+    function initMotivations(){
+      try{
+        const ex = document.getElementById('motivationExpectationChart').getContext('2d');
+        new Chart(ex,{type:'bar',data:{labels:['ストーリー','俳優の演技','アクション','映像美','感動','原作の世界観','その他'],datasets:[{label:'期待比率',data:[55,45,35,30,40,25,5],backgroundColor:chartColors.primary}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      }catch(e){ console.warn('motivationExpectationChart init error', e); }
+
+      try{
+        const ft = document.getElementById('discoveryFirstTouchChart').getContext('2d');
+        new Chart(ft,{type:'bar',data:{labels:['劇場での予告編','テレビCM','YouTube','X(旧Twitter)','Instagram','TikTok','映画情報サイト／アプリ','Webニュース／記事','友人／家族からの口コミ','その他'],datasets:[{label:'構成比',data:[25,8,12,10,9,6,14,7,7,2],backgroundColor:chartColors.teal}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      }catch(e){ console.warn('discoveryFirstTouchChart init error', e); }
+
+      try{
+        const dr = document.getElementById('decisionMainReasonChart').getContext('2d');
+        new Chart(dr,{type:'bar',data:{labels:['好きな監督・俳優が出演','予告編が面白そうだった','あらすじ・ストーリーに惹かれた','原作のファン','家族や友人から勧められた','評判・レビューが高かった','特別な上映形式','その他'],datasets:[{label:'構成比',data:[18,20,22,10,8,12,8,2],backgroundColor:chartColors.primaryLight}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      }catch(e){ console.warn('decisionMainReasonChart init error', e); }
+
+      try{
+        const lp = document.getElementById('lastPushChart').getContext('2d');
+        new Chart(lp,{type:'bar',data:{labels:['SNSで絶賛の感想を見た','強く誘われた','今日しか時間がなかった','入場者特典の最終日','急に時間ができた','割引デー/クーポン','テレビの情報番組や特集','上映が終わりそうだった','その他'],datasets:[{label:'構成比',data:[10,12,20,6,15,18,7,9,3],backgroundColor:chartColors.amber}]},options:{...barHorizontalOptions,plugins:{...barHorizontalOptions.plugins,legend:{display:false}}}});
+      }catch(e){ console.warn('lastPushChart init error', e); }
+    }
+</script>
+<script>
+// === 総合HOTランキング: 委譲型ヘッダーソート（再描画後も有効） ===
+(function(){
+  function parseNum(s){
+    const t = (s||'').replace(/[,%＋+，,]/g,'').replace(/−/g,'-').trim();
+    const v = parseFloat(t);
+    return Number.isNaN(v) ? null : v;
+  }
+  function parseDate(s){
+    const m = (s||'').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(!m) return null;
+    const d = new Date(m[0] + 'T00:00:00');
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+  let lastIdx = -1, lastDir = 1;
+  function sortByIdx(idx){
+    const table = document.getElementById('rankingTable');
+    if(!table) return;
+    const tbody = table.querySelector('tbody');
+    if(!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    // detect type
+    let type = 'string';
+    for(const r of rows){
+      const td = r.children[idx]; if(!td) continue;
+      const val = (td.textContent||'').trim();
+      if(parseDate(val) !== null){ type='date'; break; }
+      if(parseNum(val) !== null){ type='number'; break; }
+    }
+    const dir = (idx === lastIdx) ? -lastDir : 1;
+    rows.sort((a,b)=>{
+      const va = (a.children[idx]?.textContent||'').trim();
+      const vb = (b.children[idx]?.textContent||'').trim();
+      if(type==='number'){
+        const na=parseNum(va), nb=parseNum(vb);
+        if(na===null && nb===null) return 0;
+        if(na===null) return 1; if(nb===null) return -1;
+        return (na-nb)*dir;
+      }else if(type==='date'){
+        const da=parseDate(va), db=parseDate(vb);
+        if(da===null && db===null) return 0;
+        if(da===null) return 1; if(db===null) return -1;
+        return (da-db)*dir;
+      }else{
+        return va.localeCompare(vb,'ja')*dir;
+      }
+    });
+    const frag=document.createDocumentFragment();
+    rows.forEach(r=>frag.appendChild(r));
+    tbody.appendChild(frag);
+    lastIdx = idx; lastDir = dir;
+    const btn7 = document.getElementById('btnNewWithin7');
+    if(btn7 && btn7.classList.contains('active') && typeof filterWithin7 === 'function'){
+      filterWithin7(true);
+    }
+  }
+
+  // クリックを委譲（theadのどのthが来ても対応）
+  document.addEventListener('click', function(e){
+    const th = e.target.closest('#rankingTable thead th');
+    if(!th) return;
+    const table = document.getElementById('rankingTable');
+    if(!table) return;
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    const idx = ths.indexOf(th);
+    if(idx >= 0){ sortByIdx(idx); }
+  });
+
+  // ヘッダーの見た目（ポインタ/下線）を確実に付与（再描画時も効くようにCSS）
+  const style = document.createElement('style');
+  style.textContent = '#rankingTable thead th{user-select:none;cursor:pointer}#rankingTable thead th:hover{text-decoration:underline}';
+  document.head.appendChild(style);
+})();
+</script>
+<script>
+// === HOTランキング：公開7日以内フィルタ（堅牢版・重複安全） ===
+(function(){
+  // 既存の関数名が衝突していても動くように、windowに公開して使う
+  function parseDateISO(s){ try { return new Date(s+'T00:00:00'); } catch(e){ return null; } }
+  function getEndDate(){
+    const endInput = document.getElementById('filter-period-end');
+    if(endInput && endInput.value){ return new Date(endInput.value + 'T00:00:00'); }
+    return new Date();
+  }
+  window.filterWithin7 = function(active){
+    const tbody = document.querySelector('#rankingTable tbody');
+    if(!tbody) return;
+    const end = getEndDate();
+    const start = new Date(end.getTime()); start.setDate(end.getDate() - 6); // 7日間(終了日含む)
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr=>{
+      const rel = parseDateISO(tr.getAttribute('data-release') || '');
+      if(!active){
+        tr.style.display = '';
+      }else{
+        if(rel && rel >= start && rel <= end){ tr.style.display = ''; }
+        else { tr.style.display = 'none'; }
+      }
+    });
+  };
+
+  function initNewWithin7(){
+    const btn = document.getElementById('btnNewWithin7');
+    if(!btn) return;
+    // 二重登録防止
+    if(btn.dataset._init7 === '1') return;
+    btn.dataset._init7 = '1';
+    btn.addEventListener('click', ()=>{
+      btn.classList.toggle('active');
+      window.filterWithin7(btn.classList.contains('active'));
+    });
+    // 期間変更時の再適用
+    ['filter-period-start','filter-period-end'].forEach(id=>{
+      const el = document.getElementById(id);
+      if(el){
+        el.addEventListener('change', ()=>{
+          const active = btn.classList.contains('active');
+          window.filterWithin7(active);
+        });
+      }
+    });
+  }
+
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', initNewWithin7);
+  }else{
+    initNewWithin7();
+  }
+})();
+</script>
+<script>
+// === 上映日数の自動計算 & 日数フィルタ ===
+(function(){
+  function getEndDate(){
+    const endInput = document.getElementById('filter-period-end');
+    if(endInput && endInput.value){ return new Date(endInput.value + 'T00:00:00'); }
+    return new Date();
+  }
+  function daysBetween(a, b){ // b - a in days
+    const ms = b.getTime() - a.getTime();
+    return Math.floor(ms / (1000*60*60*24));
+  }
+  function parseRelease(tr){
+    const iso = tr.getAttribute('data-release');
+    if(!iso) return null;
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d.getTime()) ? null : d;
+  }
+  // 表の「上映日数」列を再計算
+  function recalcRunningDays(){
+    const table = document.getElementById('rankingTable');
+    if(!table) return;
+    const tbody = table.querySelector('tbody');
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    const idxPub = ths.findIndex(th => th.textContent.trim().indexOf('公開日') !== -1);
+    const idxDays = ths.findIndex(th => th.textContent.trim().indexOf('上映日数') !== -1);
+    if(idxPub < 0 || idxDays < 0) return;
+    const end = getEndDate();
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr=>{
+      const rel = parseRelease(tr);
+      const tdDays = tr.children[idxDays];
+      if(!tdDays) return;
+      if(!rel){ tdDays.textContent = ''; return; }
+      const d = daysBetween(rel, end);
+      tdDays.textContent = isNaN(d) ? '' : String(d);
+    });
+  }
+  // 既存の filterWithin7 を上映日数ベースに置換
+  window.filterWithin7 = function(active){
+    const table = document.getElementById('rankingTable');
+    if(!table) return;
+    const tbody = table.querySelector('tbody');
+    const end = getEndDate();
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr=>{
+      const rel = parseRelease(tr);
+      if(!active){ tr.style.display = ''; return; }
+      if(!rel){ tr.style.display = 'none'; return; }
+      const d = daysBetween(rel, end); // 上映日数
+      tr.style.display = (d >= 0 && d <= 7) ? '' : 'none';
+    });
+  };
+  // 初期化＆監視
+  function initDaysAndBind(){
+    recalcRunningDays();
+    const endInput = document.getElementById('filter-period-end');
+    if(endInput && !endInput.dataset._bind_days){
+      endInput.dataset._bind_days = '1';
+      endInput.addEventListener('change', ()=>{
+        recalcRunningDays();
+        const btn = document.getElementById('btnNewWithin7');
+        if(btn && btn.classList.contains('active')){ window.filterWithin7(true); }
+      });
+    }
+  }
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', initDaysAndBind);
+  }else{
+    initDaysAndBind();
+  }
+})();
+</script>
+<script>
+(function(){
+  const btn = document.getElementById('btnNewWithin7');
+  if(!btn) return;
+  btn.addEventListener('click', ()=>{
+    btn.classList.toggle('active');
+    btn.setAttribute('aria-pressed', btn.classList.contains('active'));
+    if(window.filterWithin7){
+      window.filterWithin7(btn.classList.contains('active'));
+    }
+  });
+})();
+</script>
+<script>
+// Delegated handler for 上映日数7日以内作品のみ
+(function(){
+  document.addEventListener('click', function(e){
+    const el = e.target.closest('#btnNewWithin7');
+    if(!el) return;
+    e.preventDefault();
+    el.classList.toggle('active');
+    el.setAttribute('aria-pressed', el.classList.contains('active'));
+    if(window.filterWithin7){
+      window.filterWithin7(el.classList.contains('active'));
+    }
+  });
+})();
+</script>
+<script>
+(function(){
+  const css = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  const COLORS = {
+    promoter: css('--nps-promoter') || '#2e7d32',
+    passive:  css('--nps-passive')  || '#f6c13a',
+    detract:  css('--nps-detract')  || '#c62828',
+    rep: [ css('--rep-first')||'#1e88e5', css('--rep-second')||'#f6c13a', css('--rep-third')||'#ef5350', css('--rep-4plus')||'#7e57c2' ],
+    rewatch: {
+      must:   css('--rw-must')   || '#2e7d32',
+      format: css('--rw-format') || '#43a047',
+      maybe:  css('--rw-maybe')  || '#f6c13a',
+      stream: css('--rw-stream') || '#ef5350',
+      no:     css('--rw-no')     || '#c62828'
+    },
+    gender: {
+      male:   css('--gender-male')   || '#2563eb',
+      female: css('--gender-female') || '#ef4444',
+      other:  css('--gender-other')  || '#94a3b8'
+    }
+  };
+
+  function nearestCardTitle(canvas){
+    try{
+      const card = canvas.closest('.card') || canvas.parentElement;
+      const h = card ? card.querySelector('h3,h2,.card-title') : null;
+      return h ? (h.textContent||'').trim() : '';
+    }catch(e){ return ''; }
+  }
+
+  function applyGender(ds, chart){
+    const label = (ds.label||'').trim();
+    if(/男性|男/.test(label)){
+      ds.backgroundColor = COLORS.gender.male;
+      ds.borderColor = COLORS.gender.male;
+    }else if(/女性|女/.test(label)){
+      ds.backgroundColor = COLORS.gender.female;
+      ds.borderColor = COLORS.gender.female;
+    }else if(/他|その他/.test(label)){
+      ds.backgroundColor = COLORS.gender.other;
+      ds.borderColor = COLORS.gender.other;
+    }
+    if(Array.isArray(chart.data.labels)){
+      const bg = [];
+      let touched=false;
+      chart.data.labels.forEach((l,i)=>{
+        const t=(l+'').trim();
+        if(/男性|男/.test(t)){ bg[i]=COLORS.gender.male; touched=true; }
+        else if(/女性|女/.test(t)){ bg[i]=COLORS.gender.female; touched=true; }
+        else if(/他|その他/.test(t)){ bg[i]=COLORS.gender.other; touched=true; }
+        else bg[i]=Array.isArray(ds.backgroundColor)? ds.backgroundColor[i] : ds.backgroundColor;
+      });
+      if(touched) ds.backgroundColor = bg;
+    }
+  }
+
+  function applyByTitle(chart){
+    const title = nearestCardTitle(chart.canvas);
+    const labels = chart.data && chart.data.labels ? chart.data.labels.map(x=> (x+'').trim()) : [];
+
+    // NPS 分布（累計）: 10-9=promoter, 8-7=passive, 6-0=detract
+    if(/NPS\s*分布/.test(title)){
+      chart.data.datasets.forEach(ds=>{
+        const bg = labels.map(l=>{
+          const m = l.match(/^(\d+)/);
+          const score = m ? parseInt(m[1], 10) : null;
+          if(score!==null){
+            if(score>=9) return COLORS.promoter;
+            if(score>=7) return COLORS.passive;
+            return COLORS.detract;
+          }
+          // fallback by keyword
+          if(/推奨/.test(l)) return COLORS.promoter;
+          if(/中立/.test(l)) return COLORS.passive;
+          if(/批判/.test(l)) return COLORS.detract;
+          return ds.backgroundColor || COLORS.passive;
+        });
+        ds.backgroundColor = bg;
+        ds.borderColor = bg;
+      });
+      return;
+    }
+
+    // リピート鑑賞（累計）: 初めて, 2回目, 3回目, 4回目+
+    if(/リピート鑑賞/.test(title)){
+      chart.data.datasets.forEach(ds=>{
+        const map = {
+          '初めて': COLORS.rep[0],
+          '2回目':  COLORS.rep[1],
+          '3回目':  COLORS.rep[2],
+          '4回目':  COLORS.rep[3],
+          '4回目+': COLORS.rep[3]
+        };
+        if(Array.isArray(labels)){
+          ds.backgroundColor = labels.map(l=>{
+            const key = Object.keys(map).find(k=> l.indexOf(k)>=0);
+            return key ? map[key] : ds.backgroundColor || COLORS.rep[0];
+          });
+        }
+      });
+      return;
+    }
+
+    // 再鑑賞希望（累計）
+    if(/再鑑賞希望/.test(title)){
+      chart.data.datasets.forEach(ds=>{
+        const map = {
+          'ぜひ観たい':   COLORS.rewatch.must,
+          '別フォーマット': COLORS.rewatch.format,
+          '機会があれば': COLORS.rewatch.maybe,
+          '配信で十分':   COLORS.rewatch.stream,
+          'もう観ない':   COLORS.rewatch.no
+        };
+        if(Array.isArray(labels)){
+          ds.backgroundColor = labels.map(l=>{
+            const key = Object.keys(map).find(k=> l.indexOf(k)>=0);
+            return key ? map[key] : ds.backgroundColor || COLORS.rewatch.maybe;
+          });
+        }
+      });
+      return;
+    }
+
+    // 性別ルール（他タイトルでも適用）
+    chart.data.datasets.forEach(ds=> applyGender(ds, chart));
+  }
+
+  function hook(){
+    if(!window.Chart || !Chart.prototype) return;
+    const _update = Chart.prototype.update;
+    Chart.prototype.update = function(){
+      try{ applyByTitle(this); }catch(e){ console.warn('applyByTitle error', e); }
+      return _update.apply(this, arguments);
+    };
+  }
+  function runAll(){
+    if(!window.Chart || !Chart.instances) return;
+    Object.values(Chart.instances).forEach(ch => { try{ applyByTitle(ch); ch.update && ch.update(); }catch(e){} });
+  }
+
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded', ()=>{ hook(); setTimeout(runAll, 80); });
+  }else{
+    hook(); setTimeout(runAll, 80);
+  }
+  window.applyImageLikePalette = runAll;
+})();
+</script><script>
+(function(){
+  const css = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+  const COLORS = [css('--transport-green')||'#2e7d32', css('--transport-yellow')||'#f6c13a', css('--transport-red')||'#c62828'];
+
+  function nearestCardTitle(canvas){
+    try{
+      const card = canvas.closest('.card') || canvas.parentElement;
+      const h = card ? card.querySelector('h3,h2,.card-title') : null;
+      return h ? (h.textContent||'').trim() : '';
+    }catch(e){ return ''; }
+  }
+
+  function applyTransportColors(chart){
+    const title = nearestCardTitle(chart.canvas);
+    if(/主要な交通手段/.test(title)){
+      chart.data.datasets.forEach(ds => {
+        if(Array.isArray(chart.data.labels)){
+          ds.backgroundColor = chart.data.labels.map((_, i) => COLORS[i % COLORS.length]);
+          ds.borderColor = ds.backgroundColor;
+        }
+      });
+    }
+  }
+
+  function hook(){
+    if(!window.Chart || !Chart.prototype) return;
+    const _update = Chart.prototype.update;
+    Chart.prototype.update = function(){
+      try{ applyTransportColors(this); }catch(e){}
+      return _update.apply(this, arguments);
+    };
+  }
+  function runAll(){
+    if(!window.Chart || !Chart.instances) return;
+    Object.values(Chart.instances).forEach(ch => { applyTransportColors(ch); ch.update && ch.update(); });
+  }
+
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded', ()=>{ hook(); setTimeout(runAll, 80); });
+  }else{
+    hook(); setTimeout(runAll, 80);
+  }
+  window.applyTransportPalette = runAll;
+})();
+</script><script>
+(function(){
+  const css = (k)=> getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+  const ORANGE = [
+    css('--age-orange-1')||'#ffedd5',
+    css('--age-orange-2')||'#fdba74',
+    css('--age-orange-3')||'#fb923c',
+    css('--age-orange-4')||'#f97316',
+    css('--age-orange-5')||'#ea580c'
+  ];
+
+  function titleOf(canvas){
+    try{
+      const card = canvas.closest('.card') || canvas.parentElement;
+      const h = card ? card.querySelector('h3,h2,.card-title') : null;
+      return h ? (h.textContent||'').trim() : '';
+    }catch(e){ return ''; }
+  }
+
+  function applyAgeOrange(chart){
+    const title = titleOf(chart.canvas);
+    if(!/年代構成比/.test(title)) return;
+    if(!chart.data || !Array.isArray(chart.data.datasets)) return;
+
+    chart.data.datasets.forEach(ds => {
+      if(Array.isArray(chart.data.labels)){
+        const colors = chart.data.labels.map((_, i)=> ORANGE[i % ORANGE.length]);
+        ds.backgroundColor = colors;
+        ds.borderColor = colors;
+      }else{
+        // For single-series bars
+        ds.backgroundColor = ORANGE[3];
+        ds.borderColor = ORANGE[4];
+      }
+    });
+  }
+
+  function hook(){
+    if(!window.Chart || !Chart.prototype) return;
+    const _update = Chart.prototype.update;
+    Chart.prototype.update = function(){
+      try{ applyAgeOrange(this); }catch(e){}
+      return _update.apply(this, arguments);
+    };
+  }
+  function runAll(){
+    if(!window.Chart || !Chart.instances) return;
+    Object.values(Chart.instances).forEach(ch => { applyAgeOrange(ch); ch.update && ch.update(); });
+  }
+
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded', ()=>{ hook(); setTimeout(runAll, 60); });
+  }else{
+    hook(); setTimeout(runAll, 60);
+  }
+  window.applyAgeOrange = runAll;
+})();
+</script><script>
+(function(){
+  try {
+    // If these globals exist, adjust them to ensure labels are visible by default.
+    if (typeof barHorizontalOptions !== 'undefined') {
+      // Ensure layout padding on the right so labels drawn outside bars are not clipped
+      barHorizontalOptions.layout = Object.assign({ padding: {} }, barHorizontalOptions.layout || {});
+      barHorizontalOptions.layout.padding.right = Math.max(24, (barHorizontalOptions.layout.padding.right||0));
+
+      // Improve datalabel contrast & placement
+      if (!barHorizontalOptions.plugins) barHorizontalOptions.plugins = {};
+      var dl = (barHorizontalOptions.plugins.datalabels = Object.assign({}, barHorizontalOptions.plugins.datalabels || {}));
+      dl.display = true;
+      dl.anchor = 'end';
+      // Put the value just outside the bar's end
+      dl.align = 'right';
+      dl.offset = 4;
+      dl.clamp = true; // keep inside if needed
+      dl.clip = false; // allow draw outside chartArea when needed
+      dl.color = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim() || '#334155';
+      dl.font = Object.assign({ size: 12, weight: '600' }, dl.font || {});
+      dl.formatter = dl.formatter || ((v)=> (typeof v === 'number' ? v + '%' : v));
+    }
+
+    // For vertical bars, keep labels on top with good contrast
+    if (typeof barDefaultOptions !== 'undefined') {
+      if (!barDefaultOptions.plugins) barDefaultOptions.plugins = {};
+      var dlf = (barDefaultOptions.plugins.datalabels = Object.assign({}, barDefaultOptions.plugins.datalabels || {}));
+      dlf.display = true;
+      dlf.anchor = dlf.anchor || 'end';
+      dlf.align = dlf.align || 'top';
+      dlf.offset = (typeof dlf.offset === 'number') ? dlf.offset : 4;
+      dlf.color = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim() || '#334155';
+      dlf.font = Object.assign({ size: 11, weight: '600' }, dlf.font || {});
+      dlf.formatter = dlf.formatter || ((v)=> (typeof v === 'number' ? v + '%' : v));
+    }
+  } catch(e) { console.warn('override datalabels failed', e); }
+})();
+</script></body>
+</html>
